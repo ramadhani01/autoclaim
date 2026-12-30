@@ -1,6 +1,7 @@
 package dev.wrench.donghiveclaim;
 
 import java.time.OffsetDateTime;
+import java.util.Objects;
 
 /**
  * Logika murni untuk airdrop EXP: tanpa Android, tanpa Xposed, tanpa refleksi.
@@ -41,6 +42,13 @@ final class AirdropLogic {
             this.claimedByMe = claimedByMe; this.eligible = eligible; this.myExp = myExp;
             this.hasResult = hasResult; this.note = note; this.claiming = claiming;
         }
+
+        /** Sama untuk semua masukan yang dipakai decide(); dipakai untuk membangunkan worker hanya saat ada perubahan berarti. */
+        boolean sameInputs(Snapshot o) {
+            return o != null && opensMs == o.opensMs && closesMs == o.closesMs && statusClosed == o.statusClosed
+                    && claimedByMe == o.claimedByMe && hasResult == o.hasResult && claiming == o.claiming
+                    && Objects.equals(note, o.note);
+        }
     }
 
     /** ISO-8601 dengan offset (sama seperti aplikasi: OffsetDateTime.parse) -> epoch ms; NO_TIME bila null/rusak. */
@@ -80,5 +88,23 @@ final class AirdropLogic {
         if (attempts >= tn.maxAttempts) return Verdict.DONE_ATTEMPTS;
         if (attempts > 0 && nowMs - lastLaunchMs < tn.gapMs) return Verdict.WAIT;   // jeda hanya berlaku setelah klik pertama
         return Verdict.ATTEMPT;
+    }
+
+    /**
+     * Berapa ms lagi sampai decide() bisa berubah dari WAIT, supaya worker tidur tepat sampai saat itu
+     * (bukan mengintip tiap beberapa ms). 0 = sudah ada yang harus dikerjakan sekarang (ATTEMPT atau DONE_*).
+     * Saat menunggu status kartu (claiming) tidak ada waktu pasti; dikembalikan pollMs sebagai jaring pengaman,
+     * pemicu utamanya adalah onCard yang membangunkan worker begitu kartu dirender ulang.
+     */
+    static long nextDelayMs(Snapshot s, long nowMs, Tuning tn, int attempts, long lastLaunchMs, long pollMs) {
+        if (decide(s, nowMs, tn, attempts, lastLaunchMs) != Verdict.WAIT) return 0;
+        boolean pending = s.opensMs != NO_TIME && nowMs < s.opensMs;
+        long d;
+        if (pending && nowMs < s.opensMs - tn.leadMs) d = s.opensMs - tn.leadMs - nowMs;
+        else if (pending && attempts >= tn.earlyMax) d = s.opensMs - nowMs;
+        else if (s.claiming) d = pollMs;
+        else d = lastLaunchMs + tn.gapMs - nowMs;
+        // WAIT berarti closesMs ada dan belum lewat
+        return Math.max(1L, Math.min(d, s.closesMs - nowMs));
     }
 }

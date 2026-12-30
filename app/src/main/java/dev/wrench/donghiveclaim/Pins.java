@@ -78,19 +78,20 @@ final class Pins {
     static final String AIRDROP_RESULT = "k51";          // ChatAirdropResult(airdropId, poolExp, winners); non-null = hasil sudah keluar
 
     // penyetelan airdrop (BELUM DIKALIBRASI; nilai awal tebakan)
-    static final long AIRDROP_POLL_MS = 25;
+    static final long AIRDROP_POLL_MS = 10;      // jaring pengaman saat menunggu status kartu berubah (pemicu utamanya onCard)
+    static final long AIRDROP_IDLE_MS = 250;     // tidur terpanjang worker; sisa waktu dihitung tepat oleh AirdropLogic.nextDelayMs
     static final long AIRDROP_LEAD_MS = 150;     // mulai mencoba sekian ms SEBELUM opensAt (jam aplikasi k5a.a() = jam lokal + selisih server)
     static final int AIRDROP_EARLY_MAX = 2;      // maksimal percobaan sebelum opensAt tercapai (tiap gagal = snackbar "Airdrop belum dibuka")
-    static final long AIRDROP_GAP_MS = 120;      // jeda minimum antar klik
-    static final int AIRDROP_MAX_ATTEMPTS = 100; // batas keras klik per airdrop
+    static final long AIRDROP_GAP_MS = 50;       // jeda minimum antar klik (sebelumnya 120); sekitar 3 frame 60 Hz supaya status "sedang klaim" sempat tampil
+    static final int AIRDROP_MAX_ATTEMPTS = 200; // batas keras klik per airdrop (sebelumnya 100; dinaikkan agar jendela waktunya tetap sekitar 10 dtk)
     static final long AIRDROP_FORGET_MS = 30 * 60 * 1000L;
 
     // penyetelan (bukan data game)
-    static final long POLL_MS = 25;
+    static final long POLL_MS = 10;              // sebelumnya 25; menentukan seberapa cepat klaim ulang keluar setelah permintaan sebelumnya selesai
     static final long LEAD_MS = 3000;            // mulai spam sekian ms SEBELUM waktu klaim dibuka
-    static final long SPAM_GAP_MS = 150;         // jeda minimum antar permintaan per giveaway
+    static final long SPAM_GAP_MS = 50;          // jeda minimum antar permintaan per giveaway (sebelumnya 150; belum dikalibrasi). Permintaan baru tetap menunggu bila id masih ada di himpunan "claiming" aplikasi
     static final long SPAM_AFTER_MS = 15000;     // terus mencoba sekian ms SETELAH waktu klaim dibuka
-    static final int MAX_ATTEMPTS = 120;         // batas keras permintaan per jendela
+    static final int MAX_ATTEMPTS = 360;         // batas keras permintaan per jendela (sebelumnya 120; dinaikkan agar jendela waktunya tetap sekitar 18 dtk)
     static final int MAX_STATES_SCANNED = 500;
     static final long BLIND_PATIENCE_MS = 2000;  // klaim PERTAMA langsung dikirim walau status kartu belum ada; percobaan berikutnya menunggu status (maks segini)
     static final long REARM_GAP_MS = 20000;      // kartu muncul lagi setelah selama ini -> jendela baru

@@ -5,6 +5,7 @@ import android.content.pm.PackageInfo;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.Process;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -139,7 +140,7 @@ final class Claimer {
     private synchronized void startOnce() {
         if (started) return;
         started = true;
-        HandlerThread t = new HandlerThread("donghive-autoclaim");
+        HandlerThread t = new HandlerThread("donghive-autoclaim", Process.THREAD_PRIORITY_URGENT_DISPLAY);
         t.start();
         worker = new Handler(t.getLooper());
         worker.post(new Runnable() {
@@ -242,7 +243,7 @@ final class Claimer {
     }
 
     private void launch(final Resolved.Screen s, final Object vm, final long id, final int attempt) {
-        main.post(new Runnable() {
+        main.postAtFrontOfQueue(new Runnable() {             // di depan antrean main supaya tidak menunggu pekerjaan UI lain
             @Override public void run() {
                 try {
                     Object scope = r.scopeOf.invoke(null, vm);

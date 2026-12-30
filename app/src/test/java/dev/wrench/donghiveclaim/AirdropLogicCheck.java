@@ -57,6 +57,23 @@ public final class AirdropLogicCheck {
         eq("batas percobaan", Verdict.DONE_ATTEMPTS, decide(base, 3000, tn, 100, 0));
         eq("diklaim menang atas closed", Verdict.DONE_CLAIMED, decide(snap(o, c, true, true, false, null, false), 6000, tn, 1, 0));
 
+        // jadwal tidur worker (poll = 10)
+        eq("tidur sampai jendela awal", 850L, nextDelayMs(base, 0, tn, 0, 0, 10));
+        eq("tidur 1 ms sebelum jendela", 1L, nextDelayMs(base, 849, tn, 0, 0, 10));
+        eq("sudah waktunya coba -> 0", 0L, nextDelayMs(base, 850, tn, 0, 0, 10));
+        eq("jatah awal habis, tidur sampai buka", 10L, nextDelayMs(base, 990, tn, 2, 970, 10));
+        eq("tidur sampai jeda antar klik habis", 70L, nextDelayMs(base, 900, tn, 1, 850, 10));
+        eq("sedang klaim -> poll", 10L, nextDelayMs(snap(o, c, false, false, false, null, true), 1200, tn, 3, 0, 10));
+        eq("dibatasi closesAt", 500L, nextDelayMs(snap(o, 500, false, false, false, null, false), 0, tn, 0, 0, 10));
+        eq("sudah diklaim -> 0", 0L, nextDelayMs(snap(o, c, false, true, false, null, false), 1200, tn, 1, 0, 10));
+        eq("lewat closesAt -> 0", 0L, nextDelayMs(base, 5000, tn, 0, 0, 10));
+
+        // pembanding potret
+        eq("potret sama", true, base.sameInputs(snap(o, c, false, false, false, null, false)));
+        eq("potret claiming berbeda", false, base.sameInputs(snap(o, c, false, false, false, null, true)));
+        eq("potret catatan berbeda", false, base.sameInputs(snap(o, c, false, false, false, "habis", false)));
+        eq("potret null", false, base.sameInputs(null));
+
         System.out.println((total - fails) + "/" + total + " lolos");
         if (fails > 0) System.exit(1);
     }

@@ -5,6 +5,7 @@ import android.content.pm.PackageInfo;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.Process;
 
 import java.lang.reflect.InvocationTargetException;
 import java.util.concurrent.ConcurrentHashMap;
@@ -29,8 +30,8 @@ final class AirdropClaimer {
         volatile long lastSeen;
         volatile boolean done;
         boolean announced;                       // hanya airdrop yang memang akan dicoba yang dicatat di log
-        int attempts;
-        long lastLaunch;
+        volatile int attempts;                   // ditulis worker, dibaca onCard
+        volatile long lastLaunch;
         Entry(String id, long now) { this.id = id; this.lastSeen = now; }
     }
 
@@ -39,7 +40,7 @@ final class AirdropClaimer {
             Pins.AIRDROP_LEAD_MS, Pins.AIRDROP_EARLY_MAX, Pins.AIRDROP_MAX_ATTEMPTS, Pins.AIRDROP_GAP_MS);
     private final ConcurrentHashMap<String, Entry> entries = new ConcurrentHashMap<String, Entry>();
     private final Handler main = new Handler(Looper.getMainLooper());
-    private Handler worker;
+    private volatile Handler worker;
     private boolean started;
     private boolean versionChecked;
     private long lastPrune;
@@ -95,9 +96,14 @@ final class AirdropClaimer {
             e = prev != null ? prev : created;
             fresh = prev == null;
         }
+        AirdropLogic.Snapshot prev = e.snap;
+        boolean newCb = e.onClaim == null && onClaim != null && r.clickCls.isInstance(onClaim);
         e.snap = s;
         if (onClaim != null && r.clickCls.isInstance(onClaim)) e.onClaim = onClaim;
         e.lastSeen = t;
+        if (prev != null && prev.claiming && !s.claiming && e.announced && e.attempts > 0) {
+            log("airdropId=" + id + ": status 'sedang klaim' berakhir " + (t - e.lastLaunch) + " ms setelah klik terakhir dikirim (bahan kalibrasi)");
+        }
 
         if (fresh) {
             AirdropLogic.Verdict v = AirdropLogic.decide(s, t, tuning, 0, 0L);
@@ -112,20 +118,36 @@ final class AirdropClaimer {
             }
         }
         startOnce();
+        // Bangunkan worker hanya saat ada yang berubah (kartu baru, callback baru, atau status kartu berubah),
+        // supaya klik ulang tidak menunggu tidur worker habis.
+        if (fresh || newCb || !s.sameInputs(prev)) wake();
+    }
+
+    private final Runnable tickTask = new Runnable() {
+        @Override public void run() {
+            long next = Pins.AIRDROP_IDLE_MS;
+            try { next = tick(); } catch (Throwable e) { logOnce("tick:" + e, "tick error: " + e); }
+            Handler w = worker;
+            if (disabled || w == null) return;
+            w.removeCallbacks(this);                         // hindari dua rantai tick bila wake() terjadi bersamaan
+            w.postDelayed(this, next);
+        }
+    };
+
+    private void wake() {
+        Handler w = worker;
+        if (w == null) return;
+        w.removeCallbacks(tickTask);
+        w.postAtFrontOfQueue(tickTask);
     }
 
     private synchronized void startOnce() {
         if (started) return;
         started = true;
-        HandlerThread t = new HandlerThread("donghive-airdrop");
+        HandlerThread t = new HandlerThread("donghive-airdrop", Process.THREAD_PRIORITY_URGENT_DISPLAY);
         t.start();
         worker = new Handler(t.getLooper());
-        worker.post(new Runnable() {
-            @Override public void run() {
-                try { tick(); } catch (Throwable e) { logOnce("tick:" + e, "tick error: " + e); }
-                if (!disabled) worker.postDelayed(this, Pins.AIRDROP_POLL_MS);
-            }
-        });
+        worker.post(tickTask);
     }
 
     private void checkVersionOnce() {
@@ -146,28 +168,35 @@ final class AirdropClaimer {
         }
     }
 
-    private void tick() {
+    /** Satu putaran keputusan. Mengembalikan berapa ms worker boleh tidur sebelum putaran berikutnya. */
+    private long tick() {
         checkVersionOnce();
-        if (disabled) return;
+        if (disabled) return Pins.AIRDROP_IDLE_MS;
         long t = now();
+        long next = Pins.AIRDROP_IDLE_MS;                    // batas tidur terpanjang; tidur panjang bisa molor bila HP sempat sleep
         for (Entry e : entries.values()) {
             if (e.done) continue;
             AirdropLogic.Snapshot s = e.snap;
             AirdropLogic.Verdict v = AirdropLogic.decide(s, t, tuning, e.attempts, e.lastLaunch);
-            if (v == AirdropLogic.Verdict.WAIT) continue;
             if (v == AirdropLogic.Verdict.ATTEMPT) {
                 Object cb = e.onClaim;
-                if (cb == null) continue;                    // kartu belum pernah memberi callback
+                if (cb == null) {                            // kartu belum pernah memberi callback; onCard akan membangunkan
+                    next = Math.min(next, Pins.AIRDROP_POLL_MS);
+                    continue;
+                }
                 e.attempts++; e.lastLaunch = t;
-                launch(e.id, cb, e.attempts);
+                launch(e.id, cb, e.attempts, s.opensMs == AirdropLogic.NO_TIME ? "tanpa opensAt" : (t - s.opensMs) + " ms dari opensAt");
+            } else if (v != AirdropLogic.Verdict.WAIT) {
+                finish(e, v, s);
                 continue;
             }
-            finish(e, v, s);
+            next = Math.min(next, AirdropLogic.nextDelayMs(s, t, tuning, e.attempts, e.lastLaunch, Pins.AIRDROP_POLL_MS));
         }
         if (t - lastPrune > 5000) {
             lastPrune = t;
             for (Entry e : entries.values()) if (t - e.lastSeen > Pins.AIRDROP_FORGET_MS) entries.remove(e.id);
         }
+        return next;
     }
 
     private void finish(Entry e, AirdropLogic.Verdict v, AirdropLogic.Snapshot s) {
@@ -186,12 +215,12 @@ final class AirdropClaimer {
         log("airdropId=" + e.id + ": " + why + " (klik=" + e.attempts + ")");
     }
 
-    private void launch(final String id, final Object cb, final int attempt) {
-        main.post(new Runnable() {
+    private void launch(final String id, final Object cb, final int attempt, final String rel) {
+        main.postAtFrontOfQueue(new Runnable() {             // di depan antrean main supaya tidak menunggu pekerjaan UI lain
             @Override public void run() {
                 try {
                     r.click.invoke(cb);
-                    if (attempt <= 3 || attempt % 10 == 0) log("klik klaim dikirim airdropId=" + id + " percobaan=" + attempt);
+                    if (attempt <= 3 || attempt % 10 == 0) log("klik klaim dikirim airdropId=" + id + " percobaan=" + attempt + " (diputuskan " + rel + ")");
                 } catch (InvocationTargetException ex) {
                     log("klik klaim GAGAL airdropId=" + id + ": " + ex.getCause());
                 } catch (Throwable ex) {
