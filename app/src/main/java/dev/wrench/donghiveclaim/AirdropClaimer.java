@@ -32,6 +32,8 @@ final class AirdropClaimer {
         volatile boolean announced;              // hanya airdrop yang memang akan dicoba yang dicatat di log (dibaca juga oleh busy())
         volatile int attempts;                   // ditulis worker, dibaca onCard
         volatile long lastLaunch;
+        volatile long lastTick;                  // putaran tick sebelumnya yang menyentuh entri ini (diagnosis)
+        volatile long prevTick;
         Entry(String id, long now) { this.id = id; this.lastSeen = now; }
     }
 
@@ -110,7 +112,8 @@ final class AirdropClaimer {
             if (v == AirdropLogic.Verdict.WAIT || v == AirdropLogic.Verdict.ATTEMPT) {
                 e.announced = true;
                 if (opens != AirdropLogic.NO_TIME && opens > t) {
-                    log("dijadwalkan airdropId=" + id + ": dibuka " + ((opens - t) / 1000) + " dtk lagi, klik pertama " + Pins.AIRDROP_LEAD_MS + " ms sebelumnya");
+                    log("dijadwalkan airdropId=" + id + ": dibuka " + ((opens - t) / 1000) + " dtk lagi, klik pertama " + Pins.AIRDROP_LEAD_MS + " ms sebelumnya"
+                            + " (selisih jam aplikasi-lokal " + (t - System.currentTimeMillis()) + " ms, callback klik " + (e.onClaim != null ? "ada" : "BELUM ada") + ")");
                 } else {
                     log("airdropId=" + id + (opens == AirdropLogic.NO_TIME ? " tanpa jeda" : " sudah dibuka") + ", mulai mengklaim");
                 }
@@ -176,11 +179,13 @@ final class AirdropClaimer {
         long next = Pins.AIRDROP_IDLE_MS;                    // batas tidur terpanjang; tidur panjang bisa molor bila HP sempat sleep
         for (Entry e : entries.values()) {
             if (e.done) continue;
+            e.prevTick = e.lastTick; e.lastTick = t;
             AirdropLogic.Snapshot s = e.snap;
             AirdropLogic.Verdict v = AirdropLogic.decide(s, t, tuning, e.attempts, e.lastLaunch);
             if (v == AirdropLogic.Verdict.ATTEMPT) {
                 Object cb = e.onClaim;
                 if (cb == null) {                            // kartu belum pernah memberi callback; onCard akan membangunkan
+                    logOnce("nocb:" + e.id, "airdropId=" + e.id + ": saatnya klik tapi callback klik belum pernah diterima dari kartu");
                     next = Math.min(next, Pins.AIRDROP_POLL_MS);
                     continue;
                 }
@@ -213,6 +218,12 @@ final class AirdropClaimer {
             default: why = String.valueOf(v);
         }
         log("airdropId=" + e.id + ": " + why + " (klik=" + e.attempts + ")");
+        if (e.attempts == 0) {
+            long t = now();
+            log("airdropId=" + e.id + ": TIDAK ADA KLIK (diagnosis): callback " + (e.onClaim != null ? "ada" : "tidak ada")
+                    + ", opensAt " + (s.opensMs == AirdropLogic.NO_TIME ? "kosong" : (s.opensMs - t) + " ms dari sekarang (negatif = sudah lewat)")
+                    + ", tick sebelumnya " + (e.prevTick == 0 ? "belum ada" : (t - e.prevTick) + " ms lalu"));
+        }
         if (v == AirdropLogic.Verdict.DONE_CLAIMED && e.attempts > 0) ClaimBus.success();   // hanya klaim yang kita kirim sendiri yang memulai cooldown
     }
 
