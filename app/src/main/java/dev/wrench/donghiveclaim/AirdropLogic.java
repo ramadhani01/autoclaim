@@ -23,11 +23,13 @@ final class AirdropLogic {
 
     /** Penyetelan (nilainya dari Pins; belum dikalibrasi). */
     static final class Tuning {
-        final long leadMs, gapMs;
+        final long leadMs, gapMs, preGapMs;
         final int earlyMax, maxAttempts;
-        Tuning(long leadMs, int earlyMax, int maxAttempts, long gapMs) {
-            this.leadMs = leadMs; this.earlyMax = earlyMax; this.maxAttempts = maxAttempts; this.gapMs = gapMs;
+        /** gapMs = jeda antar klik sejak opensAt; preGapMs = jeda antar klik SEBELUM opensAt (lebih jarang, supaya tidak kena batas laju server). */
+        Tuning(long leadMs, int earlyMax, int maxAttempts, long gapMs, long preGapMs) {
+            this.leadMs = leadMs; this.earlyMax = earlyMax; this.maxAttempts = maxAttempts; this.gapMs = gapMs; this.preGapMs = preGapMs;
         }
+        Tuning(long leadMs, int earlyMax, int maxAttempts, long gapMs) { this(leadMs, earlyMax, maxAttempts, gapMs, gapMs); }
     }
 
     /** Potret satu kartu airdrop, diambil dari argumen composable pada saat dirender. */
@@ -86,7 +88,9 @@ final class AirdropLogic {
         }
         if (s.claiming) return Verdict.WAIT;                             // permintaan sebelumnya masih berjalan
         if (attempts >= tn.maxAttempts) return Verdict.DONE_ATTEMPTS;
-        if (attempts > 0 && nowMs - lastLaunchMs < tn.gapMs) return Verdict.WAIT;   // jeda hanya berlaku setelah klik pertama
+        boolean pending = s.opensMs != NO_TIME && nowMs < s.opensMs;
+        long gap = pending ? tn.preGapMs : tn.gapMs;                     // sebelum buka lebih jarang, sejak buka rapat
+        if (attempts > 0 && nowMs - lastLaunchMs < gap) return Verdict.WAIT;   // jeda hanya berlaku setelah klik pertama
         return Verdict.ATTEMPT;
     }
 
@@ -99,11 +103,13 @@ final class AirdropLogic {
     static long nextDelayMs(Snapshot s, long nowMs, Tuning tn, int attempts, long lastLaunchMs, long pollMs) {
         if (decide(s, nowMs, tn, attempts, lastLaunchMs) != Verdict.WAIT) return 0;
         boolean pending = s.opensMs != NO_TIME && nowMs < s.opensMs;
+        long gap = pending ? tn.preGapMs : tn.gapMs;
         long d;
         if (pending && nowMs < s.opensMs - tn.leadMs) d = s.opensMs - tn.leadMs - nowMs;
         else if (pending && attempts >= tn.earlyMax) d = s.opensMs - nowMs;
         else if (s.claiming) d = pollMs;
-        else d = lastLaunchMs + tn.gapMs - nowMs;
+        else d = lastLaunchMs + gap - nowMs;
+        if (pending) d = Math.min(d, s.opensMs - nowMs);                 // bangun tepat saat buka supaya jeda berganti ke gapMs
         // WAIT berarti closesMs ada dan belum lewat
         return Math.max(1L, Math.min(d, s.closesMs - nowMs));
     }

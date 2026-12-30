@@ -96,3 +96,7 @@ Log airdrop (semua berawalan `[DonghiveClaim] airdrop:`):
 - `AIRDROP_LEAD_MS` 150 -> 3000, `AIRDROP_EARLY_MAX` 2 -> 70, `AIRDROP_MAX_ATTEMPTS` 200 -> 360. Klik pertama keluar 3 dtk sebelum `opensAt` menurut jam aplikasi, lalu tiap `AIRDROP_GAP_MS` (50 ms) sampai klaim masuk, hasil keluar, aplikasi menulis alasan penolakan, atau airdrop tutup.
 - Alasan: log menunjukkan hasil airdrop keluar 237 ms SEBELUM `opensAt` menurut jam aplikasi (selisih jam aplikasi-lokal -1471 ms), dan modul berhenti dengan nol klik. Lead 3 dtk menutup selisih jam itu.
 - Belum terbukti: apakah server menerima klik yang datang sebelum waktunya (bisa muncul snackbar "Airdrop belum dibuka" berulang), dan apakah 3 dtk cukup.
+
+## Airdrop dua tahap (menggantikan catatan 3 detik di atas)
+- Log airdrop sebelumnya: klik rapat 3 dtk sebelum buka memicu layar "Terlalu Banyak Permintaan" dan snackbar "Airdrop belum dibuka" (klik pra-buka pasti ditolak server). Klik ke-40 jatuh 462 ms setelah `opensAt`; tiap permintaan butuh sekitar 105-415 ms.
+- Sekarang: `AIRDROP_LEAD_MS` 2000, klik pra-buka tiap `AIRDROP_PRE_GAP_MS` 250 ms (maks `AIRDROP_EARLY_MAX` 10), lalu sejak `opensAt` tiap `AIRDROP_GAP_MS` 50 ms. Semua belum dikalibrasi; belum diketahui ambang batas laju server.

@@ -74,6 +74,22 @@ public final class AirdropLogicCheck {
         eq("potret catatan berbeda", false, base.sameInputs(snap(o, c, false, false, false, "habis", false)));
         eq("potret null", false, base.sameInputs(null));
 
+        // dua tahap: sebelum buka jarang (preGap 250), sejak buka rapat (gap 50)
+        Tuning tt = new Tuning(2000, 10, 360, 50, 250);
+        long op = 10_000, cl = 30_000;
+        Snapshot sp = snap(op, cl, false, false, false, null, false);
+        eq("dua tahap: di luar jendela awal -> WAIT", Verdict.WAIT, decide(sp, 7_999, tt, 0, 0));
+        eq("dua tahap: klik pertama di awal jendela", Verdict.ATTEMPT, decide(sp, 8_000, tt, 0, 0));
+        eq("dua tahap: sebelum buka, 100 ms setelah klik -> WAIT", Verdict.WAIT, decide(sp, 8_100, tt, 1, 8_000));
+        eq("dua tahap: sebelum buka, 250 ms setelah klik -> ATTEMPT", Verdict.ATTEMPT, decide(sp, 8_250, tt, 1, 8_000));
+        eq("dua tahap: sejak buka, 50 ms setelah klik -> ATTEMPT", Verdict.ATTEMPT, decide(sp, 10_050, tt, 9, 10_000));
+        eq("dua tahap: sejak buka, 49 ms setelah klik -> WAIT", Verdict.WAIT, decide(sp, 10_049, tt, 9, 10_000));
+        eq("dua tahap: klik pra-buka terakhir 100 ms lalu, tepat buka -> klik", Verdict.ATTEMPT, decide(sp, 10_000, tt, 8, 9_900));
+        eq("dua tahap: tidur sebelum buka pakai preGap", 150L, nextDelayMs(sp, 8_100, tt, 1, 8_000, 10));
+        eq("dua tahap: tidur dibatasi saat buka", 30L, nextDelayMs(sp, 9_970, tt, 3, 9_900, 10));
+        eq("dua tahap: sejak buka tidur pakai gap 50", 30L, nextDelayMs(sp, 10_020, tt, 9, 10_000, 10));
+        eq("dua tahap: jatah awal habis -> tunggu buka", 500L, nextDelayMs(sp, 9_500, tt, 10, 9_400, 10));
+
         System.out.println((total - fails) + "/" + total + " lolos");
         if (fails > 0) System.exit(1);
     }

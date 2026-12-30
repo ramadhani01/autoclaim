@@ -39,7 +39,7 @@ final class AirdropClaimer {
 
     private final AirdropResolved r;
     private final AirdropLogic.Tuning tuning = new AirdropLogic.Tuning(
-            Pins.AIRDROP_LEAD_MS, Pins.AIRDROP_EARLY_MAX, Pins.AIRDROP_MAX_ATTEMPTS, Pins.AIRDROP_GAP_MS);
+            Pins.AIRDROP_LEAD_MS, Pins.AIRDROP_EARLY_MAX, Pins.AIRDROP_MAX_ATTEMPTS, Pins.AIRDROP_GAP_MS, Pins.AIRDROP_PRE_GAP_MS);
     private final ConcurrentHashMap<String, Entry> entries = new ConcurrentHashMap<String, Entry>();
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile Handler worker;
