@@ -14,22 +14,27 @@ final class Resolved {
         final Constructor<?> claimCtor;
         final Field stateFlowField, statesField, claimingField;
         volatile Object vm;
+        volatile long vmSince;
         Screen(String label, Class<?> vmCls, Constructor<?> claimCtor, Field flow, Field states, Field claiming) {
             this.label = label; this.vmCls = vmCls; this.claimCtor = claimCtor;
             this.stateFlowField = flow; this.statesField = states; this.claimingField = claiming;
         }
     }
 
-    final Class<?> viewModel, giveawayState;
-    final Method scopeOf, launch, flowGetValue;
+    final Class<?> viewModel, giveawayState, itemCls, composableCls;
+    final Method scopeOf, launch, flowGetValue, clock;
+    final Field itemId, itemClaimOpensAt;
     final Field gsId, gsOpen, gsSlots, gsClaimedByMe, gsIsMine;
     final Screen[] screens;
 
     private Resolved(Class<?> viewModel, Class<?> gs, Method scopeOf, Method launch, Method getValue,
-                     Field id, Field open, Field slots, Field byMe, Field mine, Screen[] screens) {
+                     Field id, Field open, Field slots, Field byMe, Field mine, Screen[] screens,
+                     Class<?> itemCls, Field itemId, Field itemOpens, Class<?> composableCls, Method clock) {
         this.viewModel = viewModel; this.giveawayState = gs; this.scopeOf = scopeOf; this.launch = launch;
         this.flowGetValue = getValue; this.gsId = id; this.gsOpen = open; this.gsSlots = slots;
         this.gsClaimedByMe = byMe; this.gsIsMine = mine; this.screens = screens;
+        this.itemCls = itemCls; this.itemId = itemId; this.itemClaimOpensAt = itemOpens;
+        this.composableCls = composableCls; this.clock = clock;
     }
 
     private static Field typed(Class<?> c, String name, Class<?> type) throws Exception {
@@ -70,9 +75,24 @@ final class Resolved {
                     typed(stateCls, s.statesField, Map.class),
                     typed(stateCls, s.claimingField, Set.class));
         }
+        Class<?> item = cl.loadClass(Pins.ITEM);
+        Class<?> composable = cl.loadClass(Pins.COMPOSABLE);
+        boolean hasComposable = false;
+        for (Method m : composable.getDeclaredMethods()) {
+            Class<?>[] ps = m.getParameterTypes();
+            if (m.getName().equals(Pins.COMPOSABLE_METHOD) && ps.length > 1 && ps[0] == item && ps[1] == gr4
+                    && java.lang.reflect.Modifier.isStatic(m.getModifiers())) hasComposable = true;
+        }
+        if (!hasComposable) throw new IllegalStateException("composable " + Pins.COMPOSABLE + "." + Pins.COMPOSABLE_METHOD + "(uo4, gr4, ...) tidak ditemukan");
+        Method clock = cl.loadClass(Pins.CLOCK).getDeclaredMethod(Pins.CLOCK_METHOD);
+        if (clock.getReturnType() != long.class || !java.lang.reflect.Modifier.isStatic(clock.getModifiers()))
+            throw new IllegalStateException("jam aplikasi " + Pins.CLOCK + "." + Pins.CLOCK_METHOD + " bukan static long");
+        clock.setAccessible(true);
         return new Resolved(g3c, gr4, scopeOf, launch, getValue,
                 typed(gr4, Pins.GS_ID, long.class), typed(gr4, Pins.GS_OPEN, boolean.class),
                 typed(gr4, Pins.GS_SLOTS_LEFT, int.class), typed(gr4, Pins.GS_CLAIMED_BY_ME, boolean.class),
-                typed(gr4, Pins.GS_IS_MINE, boolean.class), screens);
+                typed(gr4, Pins.GS_IS_MINE, boolean.class), screens,
+                item, typed(item, Pins.ITEM_ID, long.class), typed(item, Pins.ITEM_CLAIM_OPENS_AT, String.class),
+                composable, clock);
     }
 }
