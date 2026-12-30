@@ -209,12 +209,12 @@ final class Claimer {
         }
     }
 
-    /** Ada giveaway yang jendela klaimnya sedang berjalan (dipakai pengemudi scroll untuk berhenti sementara). */
+    /** Ada giveaway yang belum selesai (menunggu timer atau sedang diklaim); dipakai pengemudi scroll untuk berhenti sementara. */
     boolean busy() {
         if (disabled) return false;
         long t = now();
         for (Entry e : entries.values()) {
-            if (!e.done && t >= e.windowStart && t <= e.windowEnd) return true;
+            if (!e.done && t <= e.windowEnd) return true;      // sejak kartu terlihat (termasuk menunggu timer) sampai selesai/jendela habis
         }
         return false;
     }

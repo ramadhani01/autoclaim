@@ -216,15 +216,12 @@ final class AirdropClaimer {
         if (v == AirdropLogic.Verdict.DONE_CLAIMED && e.attempts > 0) ClaimBus.success();   // hanya klaim yang kita kirim sendiri yang memulai cooldown
     }
 
-    /** Ada airdrop yang sedang/akan segera diklaim (dipakai pengemudi scroll untuk berhenti sementara). */
+    /** Ada airdrop yang belum selesai (menunggu dibuka atau sedang diklaim); dipakai pengemudi scroll untuk berhenti sementara. */
     boolean busy() {
         if (disabled) return false;
-        long t = now();
         for (Entry e : entries.values()) {
             if (e.done || !e.announced) continue;
-            AirdropLogic.Snapshot s = e.snap;
-            if (s == null) continue;
-            if (s.opensMs == AirdropLogic.NO_TIME || t >= s.opensMs - Pins.SCROLL_PAUSE_LEAD_MS) return true;
+            if (e.snap != null) return true;                  // airdrop yang akan dicoba dan belum selesai, termasuk saat menunggu dibuka
         }
         return false;
     }

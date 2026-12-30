@@ -44,6 +44,8 @@ final class ChatDriver {
 
     // pencatat perubahan keadaan (hanya worker yang menyentuh)
     private Boolean lastEnabled, lastPaused, lastCooldown;
+    private long busySince = ScrollLogic.NO_TIME;
+    private boolean capLogged;
 
     ChatDriver(ChatDriverResolved r, Claimer giveaway, AirdropClaimer airdrop) {
         this.r = r; this.giveaway = giveaway; this.airdrop = airdrop;
@@ -143,7 +145,12 @@ final class ChatDriver {
         boolean enabled = Settings.autoScroll();
         boolean pauseOnClaim = Settings.pauseOnClaim();
         boolean cooldown = ScrollLogic.cooldownActive(t, ClaimBus.lastSuccess(), Settings.cooldownMs());
-        boolean paused = ScrollLogic.paused(pauseOnClaim, claimBusy(), cooldown);
+        boolean busyRaw = claimBusy();
+        if (!busyRaw) { busySince = ScrollLogic.NO_TIME; capLogged = false; }
+        else if (busySince == ScrollLogic.NO_TIME) busySince = t;
+        boolean busy = ScrollLogic.busyEffective(busyRaw, busySince, t, Pins.SCROLL_PAUSE_MAX_MS);
+        if (busyRaw && !busy && !capLogged) { capLogged = true; log("jeda scroll mencapai batas " + (Pins.SCROLL_PAUSE_MAX_MS / 1000) + " dtk, scroll dilanjutkan walau klaim belum selesai"); }
+        boolean paused = ScrollLogic.paused(pauseOnClaim, busy, cooldown);
 
         if (lastEnabled == null || lastEnabled != enabled) log("auto scroll " + (enabled ? "MENYALA" : "MATI") + " (menu modul)");
         if (lastCooldown == null || lastCooldown != cooldown) {

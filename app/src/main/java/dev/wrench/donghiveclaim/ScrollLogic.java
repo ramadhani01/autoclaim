@@ -34,6 +34,14 @@ final class ScrollLogic {
         return elapsed >= 0 && elapsed < cooldownMs;
     }
 
+    /** Pengaman: rentetan "sibuk" yang lebih lama dari maxMs tidak lagi dianggap sibuk (supaya scroll tidak berhenti selamanya). */
+    static boolean busyEffective(boolean busy, long busySinceMs, long nowMs, long maxMs) {
+        if (!busy) return false;
+        if (busySinceMs == NO_TIME) return true;
+        long elapsed = nowMs - busySinceMs;
+        return elapsed < 0 || elapsed < maxMs;
+    }
+
     /** Scroll berhenti hanya bila: "jeda saat klaim" menyala, ada klaim yang sedang berjalan, dan BUKAN masa cooldown. */
     static boolean paused(boolean pauseOnClaim, boolean claimBusy, boolean inCooldown) {
         return pauseOnClaim && claimBusy && !inCooldown;

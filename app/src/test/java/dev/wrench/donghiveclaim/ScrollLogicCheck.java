@@ -32,6 +32,13 @@ public final class ScrollLogicCheck {
         eq("jeda: tidak sibuk", false, paused(true, false, false));
         eq("jeda: fitur jeda dimatikan", false, paused(false, true, false));
 
+        // pengaman jeda
+        eq("busyEffective: tidak sibuk", false, busyEffective(false, 1000, 2000, 120_000));
+        eq("busyEffective: baru mulai", true, busyEffective(true, 1000, 1000, 120_000));
+        eq("busyEffective: 1 ms sebelum batas", true, busyEffective(true, 1000, 1000 + 120_000 - 1, 120_000));
+        eq("busyEffective: tepat batas -> tidak lagi", false, busyEffective(true, 1000, 1000 + 120_000, 120_000));
+        eq("busyEffective: awal tak diketahui", true, busyEffective(true, NO_TIME, 5000, 120_000));
+
         // keputusan
         long s = 10_000;
         eq("menu mati -> idle", Verdict.IDLE, decide(false, false, true, 3, s + 1000, s, NO_TIME, 0, t));

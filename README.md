@@ -11,7 +11,7 @@ Modul punya tiga fitur yang dipasang terpisah (kalau satu menolak, yang lain tet
 
 ## Auto scroll Chat Global
 Pengemudi menekan pil **"N pesan baru"** milik aplikasi (composable `d91.y`, callback `ai4` yang sama dengan sentuhan jari) begitu pil itu muncul dan `count > 0`.
-- **Berhenti saat klaim**: selama ada giveaway yang jendela klaimnya berjalan, atau airdrop yang sudah/akan segera dibuka (`SCROLL_PAUSE_LEAD_MS`), pil tidak ditekan. Lanjut otomatis setelah klaim selesai atau ditolak.
+- **Berhenti saat klaim**: sejak kartu giveaway/airdrop terlihat (termasuk saat masih menunggu timer "bisa diklaim N detik") sampai klaimnya selesai atau ditolak, pil tidak ditekan. Pengaman: satu rentetan jeda dibatasi `SCROLL_PAUSE_MAX_MS` (120 dtk, belum dikalibrasi), lalu scroll lanjut.
 - **Cooldown setelah klaim berhasil** (bawaan 10 menit, bisa diatur): scroll jalan terus tanpa berhenti. Pengklaim TETAP aktif selama cooldown, jadi airdrop yang muncul di masa itu tetap dicoba. Cooldown hanya dimulai oleh klaim yang dikirim modul ini sendiri (kartu riwayat yang sudah berstatus "diklaim" tidak memulainya).
 - **Menu** (buka ikon "Donghive Auto Claim"): auto scroll nyala/mati, berhenti-saat-klaim nyala/mati, menit cooldown. Dibaca Donghive tiap 2 detik lewat XSharedPreferences, tanpa tutup paksa. Modul harus sudah diaktifkan di LSPosed supaya file pengaturan bisa dibaca Donghive.
 - Syarat: layar menyala dan Donghive di foreground pada Chat Global (Compose tidak merender di background).
@@ -21,6 +21,7 @@ Pengemudi menekan pil **"N pesan baru"** milik aplikasi (composable `d91.y`, cal
 - Pin scroll (`d91`, `d91.y`, `s17`, `nu4`, `j0`) dicek statis terhadap `base.apk` (sha256 `114992cd...`) dengan `tools/verify_scroll_pins.py`: semua cocok. Perilaku saat jalan belum pernah dilihat.
 - Bahwa klik pil benar-benar menggulir ke pesan terbaru adalah dugaan dari struktur (`ru2` memanggil `ow5.f(0, ...)`); yang pasti hanya jalurnya.
 - Belum diketahui apakah saat posisi sudah di bawah, aplikasi otomatis mengikuti pesan baru. Modul hanya menekan pil, tidak menggulir sendiri.
+- Modul hanya berhenti MENEKAN pil. Bila aplikasi sendiri mengikuti pesan baru saat posisi sudah di bawah, itu tidak bisa dihentikan modul ini (belum ada pin untuk itu).
 - Aturan "sibuk" (kapan scroll berhenti), `SCROLL_*` di `Pins.java`, dan cooldown 10 menit (dari kamu) belum dikalibrasi/terverifikasi di aplikasi. Cooldown diasumsikan berlaku untuk giveaway DAN airdrop.
 - `SettingsActivity` dan `XSharedPreferences` belum pernah dijalankan; kode dikompilasi di sini hanya terhadap stub buatan sendiri.
 

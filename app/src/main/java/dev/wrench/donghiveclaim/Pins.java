@@ -119,7 +119,7 @@ final class Pins {
     static final long SCROLL_CLICK_DELAY_MS = 150;       // tunggu sekian ms setelah pil muncul supaya komposisi tenang sebelum diklik
     static final long SCROLL_GAP_MS = 400;               // jeda minimum antar klik pil
     static final int SCROLL_MAX_CLICKS = 5;              // batas klik per kemunculan pil (pil bisa basi bila layar ditinggalkan)
-    static final long SCROLL_PAUSE_LEAD_MS = 5000;       // airdrop yang akan dibuka dalam sekian ms sudah dianggap "sedang diklaim" (scroll berhenti)
+    static final long SCROLL_PAUSE_MAX_MS = 120_000;     // batas jeda scroll per rentetan "sibuk" (pengaman supaya tidak berhenti selamanya); belum dikalibrasi
 
     // nilai bawaan menu (kunci di SettingsKeys)
     static final boolean DEFAULT_AUTOSCROLL = true;
