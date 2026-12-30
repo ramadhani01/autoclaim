@@ -1,0 +1,258 @@
+package dev.wrench.donghiveclaim;
+
+import android.app.Application;
+import android.content.pm.PackageInfo;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XposedHelpers;
+
+/**
+ * Membaca setiap kartu giveaway yang dirender aplikasi (composable xnd.e), mengetahui kapan klaim dibuka
+ * (field "claimOpensAt"), menunggu, lalu mulai spam klaim LEAD_MS sebelum waktunya lewat coroutine klaim bawaan aplikasi.
+ */
+final class Claimer {
+    private static final String TAG = "[DonghiveClaim] ";
+
+    private static final class Entry {
+        final long id;
+        final long firstSeen;
+        volatile long opensAtMs;
+        volatile long windowStart, windowEnd, lastSeen;
+        volatile Object gs;                 // gr4 terakhir yang diberikan composable (bisa null)
+        volatile boolean done, retryable;
+        int attempts;
+        long lastLaunch;
+        Resolved.Screen screen;
+        Entry(long id, long firstSeen) { this.id = id; this.firstSeen = firstSeen; this.lastSeen = firstSeen; }
+    }
+
+    private final Resolved r;
+    private final ConcurrentHashMap<Long, Entry> entries = new ConcurrentHashMap<>();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private Handler worker;
+    private boolean started;
+    private boolean versionChecked;
+    private long lastPrune;
+    private volatile boolean disabled;
+    private final Set<String> logged = ConcurrentHashMap.newKeySet();
+
+    Claimer(Resolved r) { this.r = r; }
+
+    static void log(String s) { XposedBridge.log(TAG + s); }
+    private void logOnce(String key, String s) { if (logged.add(key)) log(s); }
+
+    // ---------- fungsi murni (bisa dites tanpa aplikasi) ----------
+
+    /** ISO-8601 -> epoch ms; 0 bila null/kosong/rusak (artinya: tidak ada jeda klaim). */
+    static long parseOpensAt(String iso) {
+        if (iso == null || iso.trim().isEmpty()) return 0L;
+        try { return Instant.parse(iso.trim()).toEpochMilli(); } catch (RuntimeException e) { return 0L; }
+    }
+
+    /** {mulai, akhir} jendela spam. opens<=0 = tanpa jeda: mulai saat pertama kali terlihat. */
+    static long[] window(long opensAtMs, long firstSeenMs) {
+        long start = (opensAtMs > 0 && opensAtMs - Pins.LEAD_MS > firstSeenMs) ? opensAtMs - Pins.LEAD_MS : firstSeenMs;
+        long end = Math.max(start, opensAtMs) + Pins.SPAM_AFTER_MS;
+        return new long[] {start, end};
+    }
+
+    /** ASUMSI (belum terbukti di aplikasi): bisa diklaim = terbuka, slot tersisa, belum diklaim saya, bukan giveaway saya. */
+    static boolean isClaimable(boolean open, int slotsLeft, boolean claimedByMe, boolean isMine) {
+        return open && slotsLeft > 0 && !claimedByMe && !isMine;
+    }
+
+    // ---------- pemasangan hook ----------
+
+    void install() {
+        for (final Resolved.Screen s : r.screens) {
+            XposedBridge.hookAllConstructors(s.vmCls, new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    s.vm = param.thisObject;
+                    s.vmSince = System.nanoTime();
+                    log("view model " + s.label + " terdeteksi");
+                    startOnce();
+                }
+            });
+        }
+        // g3c.b() = ViewModel.clear(): lepas referensi supaya tidak mengklaim lewat view model yang sudah mati
+        XposedBridge.hookAllMethods(r.viewModel, Pins.VIEW_MODEL_CLEAR, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam param) {
+                for (Resolved.Screen s : r.screens) if (s.vm == param.thisObject) s.vm = null;
+            }
+        });
+        // composable kartu giveaway: arg0 = item (uo4), arg1 = state (gr4 atau null)
+        XposedBridge.hookAllMethods(r.composableCls, Pins.COMPOSABLE_METHOD, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam param) {
+                try {
+                    Object[] a = param.args;
+                    if (a == null || a.length < 2 || a[0] == null || !r.itemCls.isInstance(a[0])) return;
+                    onCard(a[0], r.giveawayState.isInstance(a[1]) ? a[1] : null);
+                } catch (Throwable t) {
+                    logOnce("card:" + t, "onCard error: " + t);
+                }
+            }
+        });
+        log("terpasang untuk " + Pins.PACKAGE + " " + Pins.VERSION_NAME);
+    }
+
+    private long now() {
+        try { return (Long) r.clock.invoke(null); } catch (Throwable t) { return System.currentTimeMillis(); }
+    }
+
+    private void onCard(Object item, Object gs) throws Exception {
+        long id = r.itemId.getLong(item);
+        long opens = parseOpensAt((String) r.itemClaimOpensAt.get(item));
+        long t = now();
+        Entry e = entries.get(id);
+        boolean fresh = false;
+        if (e == null) { e = new Entry(id, t); entries.put(id, e); fresh = true; }
+        if (gs != null) e.gs = gs;
+        boolean changed = fresh || opens != e.opensAtMs;
+        if (!fresh && e.done && e.retryable && t - e.lastSeen > Pins.REARM_GAP_MS) {   // kartu muncul lagi setelah lama
+            e.done = false; e.attempts = 0; e.opensAtMs = -1; changed = true;
+        }
+        e.lastSeen = t;
+        if (changed && !e.done) {
+            e.opensAtMs = opens;
+            long base = fresh ? e.firstSeen : t;
+            long[] w = window(opens, base);
+            e.windowStart = w[0]; e.windowEnd = w[1];
+            if (opens > 0 && opens > t) {
+                log("dijadwalkan giveawayId=" + id + ": klaim dibuka " + ((opens - t) / 1000) + " dtk lagi, spam mulai " + (Pins.LEAD_MS / 1000) + " dtk sebelumnya");
+            } else {
+                log("giveawayId=" + id + (opens > 0 ? " sudah dibuka" : " tanpa jeda") + ", mulai mengklaim");
+            }
+        }
+        startOnce();
+    }
+
+    private synchronized void startOnce() {
+        if (started) return;
+        started = true;
+        HandlerThread t = new HandlerThread("donghive-autoclaim");
+        t.start();
+        worker = new Handler(t.getLooper());
+        worker.post(new Runnable() {
+            @Override public void run() {
+                try { tick(); } catch (Throwable e) { logOnce("tick:" + e, "tick error: " + e); }
+                if (!disabled) worker.postDelayed(this, Pins.POLL_MS);
+            }
+        });
+    }
+
+    private void checkVersionOnce() {
+        if (versionChecked) return;
+        try {
+            Object app = XposedHelpers.callStaticMethod(XposedHelpers.findClass("android.app.ActivityThread", null), "currentApplication");
+            if (app == null) return;                          // belum siap, coba lagi tick berikutnya
+            Application a = (Application) app;
+            PackageInfo pi = a.getPackageManager().getPackageInfo(a.getPackageName(), 0);
+            versionChecked = true;
+            if (!Pins.VERSION_NAME.equals(pi.versionName)) {
+                log("MENOLAK: versi terpasang " + pi.versionName + ", modul dipin ke " + Pins.VERSION_NAME);
+                disabled = true;
+            } else {
+                log("versi cocok: " + pi.versionName);
+            }
+        } catch (Throwable e) {
+            versionChecked = true;
+            log("versi tidak bisa dicek (" + e + "); lanjut karena struktur kelas lolos validasi");
+        }
+    }
+
+    // ---------- loop utama ----------
+
+    private void tick() throws Exception {
+        checkVersionOnce();
+        if (disabled) return;
+        long t = now();
+        for (Entry e : entries.values()) {
+            if (e.done) continue;
+            if (t < e.windowStart) continue;
+            if (t > e.windowEnd) { finish(e, true, "jendela mencoba habis"); continue; }
+            Object gs = e.gs;
+            if (gs != null) {
+                if (r.gsClaimedByMe.getBoolean(gs)) { finish(e, false, "BERHASIL: status menunjukkan sudah kamu klaim"); continue; }
+                if (r.gsIsMine.getBoolean(gs)) { finish(e, false, "giveaway milik sendiri, dilewati"); continue; }
+                if (!r.gsOpen.getBoolean(gs)) { finish(e, true, "giveaway sudah ditutup"); continue; }
+                if (r.gsSlots.getInt(gs) <= 0) { finish(e, true, "slot habis"); continue; }
+            } else if (e.attempts >= 1 && t - e.firstSeen < Pins.BLIND_PATIENCE_MS) {
+                continue;                                    // 1 percobaan sudah keluar tanpa status; tunggu status dimuat sebelum lanjut
+            }
+            if (e.attempts >= Pins.MAX_ATTEMPTS) { finish(e, true, "batas " + Pins.MAX_ATTEMPTS + " percobaan tercapai"); continue; }
+            if (t - e.lastLaunch < Pins.SPAM_GAP_MS) continue;
+            Resolved.Screen s = pickScreen(e);
+            if (s == null) continue;                         // belum ada view model hidup
+            Object vm = s.vm;
+            if (vm == null || inFlight(s, vm, e.id)) continue;
+            e.attempts++; e.lastLaunch = t;
+            launch(s, vm, e.id, e.attempts);
+        }
+        if (t - lastPrune > 5000) {
+            lastPrune = t;
+            for (Entry e : entries.values()) if (t - e.lastSeen > Pins.FORGET_MS) entries.remove(e.id);
+        }
+    }
+
+    private void finish(Entry e, boolean retryable, String why) {
+        e.done = true; e.retryable = retryable;
+        log("giveawayId=" + e.id + ": " + why + " (percobaan=" + e.attempts + ")");
+    }
+
+    private Resolved.Screen pickScreen(Entry e) {
+        if (e.screen != null && e.screen.vm != null) return e.screen;
+        Resolved.Screen best = null;
+        for (Resolved.Screen s : r.screens) {
+            Object vm = s.vm;
+            if (vm == null) continue;
+            if (best == null || s.vmSince > best.vmSince) best = s;                 // cadangan: view model paling baru
+            try {
+                Object flow = s.stateFlowField.get(vm);
+                Object state = flow == null ? null : r.flowGetValue.invoke(flow);
+                Map<?, ?> states = state == null ? null : (Map<?, ?>) s.statesField.get(state);
+                if (states == null) continue;
+                ArrayList<Object> vals = new ArrayList<Object>(states.values());
+                for (int i = 0, n = Math.min(vals.size(), Pins.MAX_STATES_SCANNED); i < n; i++) {
+                    Object g = vals.get(i);
+                    if (g != null && r.giveawayState.isInstance(g) && r.gsId.getLong(g) == e.id) { e.screen = s; return s; }
+                }
+            } catch (RuntimeException ex) { /* map berubah saat disalin; coba lagi nanti */ }
+            catch (Exception ex) { /* refleksi gagal; pakai cadangan */ }
+        }
+        return best;
+    }
+
+    private boolean inFlight(Resolved.Screen s, Object vm, long id) {
+        try {
+            Object flow = s.stateFlowField.get(vm);
+            Object state = flow == null ? null : r.flowGetValue.invoke(flow);
+            Set<?> claiming = state == null ? null : (Set<?>) s.claimingField.get(state);
+            return claiming != null && claiming.contains(Long.valueOf(id));
+        } catch (Throwable t) { return false; }
+    }
+
+    private void launch(final Resolved.Screen s, final Object vm, final long id, final int attempt) {
+        main.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    Object scope = r.scopeOf.invoke(null, vm);
+                    Object task = s.claimCtor.newInstance(vm, id, null, Pins.CLAIM_FLAG);
+                    r.launch.invoke(null, scope, null, null, task, Pins.LAUNCH_MASK);
+                    if (attempt <= 3 || attempt % 10 == 0) log("klaim diluncurkan layar=" + s.label + " giveawayId=" + id + " percobaan=" + attempt);
+                } catch (Throwable e) {
+                    log("klaim GAGAL diluncurkan layar=" + s.label + " giveawayId=" + id + ": " + e);
+                }
+            }
+        });
+    }
+}
