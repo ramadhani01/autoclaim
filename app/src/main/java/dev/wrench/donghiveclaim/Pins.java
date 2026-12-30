@@ -124,6 +124,13 @@ final class Pins {
     // nilai bawaan menu (kunci di SettingsKeys)
     static final boolean DEFAULT_AUTOSCROLL = true;
     static final boolean DEFAULT_PAUSE_ON_CLAIM = true;
-    static final int DEFAULT_COOLDOWN_MIN = 10;          // DARI USER (cooldown setelah klaim berhasil); belum terverifikasi di aplikasi
+    // ---------- Penolakan cooldown dari server ----------
+    // hb7 = hasil galat generik aplikasi: Error(message, code, retryAfterSeconds, errorCode, nextChangeAt); toString memuat "retryAfterSeconds=".
+    // Konstruktor utama: hb7(Integer code, Integer retryAfterSeconds, String message, String errorCode, String nextChangeAt).
+    // errorCode untuk cooldown giveaway TIDAK DIKETAHUI (hanya teks pesan dari tangkapan layar pengguna), jadi dikenali lewat teks pesan.
+    static final String SERVER_ERROR = "hb7";
+    static final long SERVER_PROBE_MS = 5000;            // BELUM DIKALIBRASI: jeda antar percobaan selama server menolak (tiap tolak = satu snackbar aplikasi)
+
+    static final int DEFAULT_COOLDOWN_MIN = 0;           // 0 = modul TIDAK menahan klaim giveaway setelah berhasil. Ini hanya jeda buatan modul; penolakan cooldown dari server tidak bisa dilewati dari klien (lihat README)
     static final int MAX_COOLDOWN_MIN = 180;
 }

@@ -26,6 +26,7 @@ final class Resolved {
     final Field itemId, itemClaimOpensAt;
     final Field gsId, gsOpen, gsSlots, gsClaimedByMe, gsIsMine;
     final Screen[] screens;
+    Class<?> serverError;                // hb7; diisi resolve()
 
     private Resolved(Class<?> viewModel, Class<?> gs, Method scopeOf, Method launch, Method getValue,
                      Field id, Field open, Field slots, Field byMe, Field mine, Screen[] screens,
@@ -88,11 +89,21 @@ final class Resolved {
         if (clock.getReturnType() != long.class || !java.lang.reflect.Modifier.isStatic(clock.getModifiers()))
             throw new IllegalStateException("jam aplikasi " + Pins.CLOCK + "." + Pins.CLOCK_METHOD + " bukan static long");
         clock.setAccessible(true);
-        return new Resolved(g3c, gr4, scopeOf, launch, getValue,
+        Class<?> err = cl.loadClass(Pins.SERVER_ERROR);
+        boolean hasCtor = false;
+        for (Constructor<?> c : err.getDeclaredConstructors()) {
+            Class<?>[] ps = c.getParameterTypes();
+            if (ps.length == 5 && ps[0] == Integer.class && ps[1] == Integer.class
+                    && ps[2] == String.class && ps[3] == String.class && ps[4] == String.class) hasCtor = true;
+        }
+        if (!hasCtor) throw new IllegalStateException(Pins.SERVER_ERROR + "(Integer, Integer, String, String, String) tidak ditemukan");
+        Resolved res = new Resolved(g3c, gr4, scopeOf, launch, getValue,
                 typed(gr4, Pins.GS_ID, long.class), typed(gr4, Pins.GS_OPEN, boolean.class),
                 typed(gr4, Pins.GS_SLOTS_LEFT, int.class), typed(gr4, Pins.GS_CLAIMED_BY_ME, boolean.class),
                 typed(gr4, Pins.GS_IS_MINE, boolean.class), screens,
                 item, typed(item, Pins.ITEM_ID, long.class), typed(item, Pins.ITEM_CLAIM_OPENS_AT, String.class),
                 composable, clock);
+        res.serverError = err;
+        return res;
     }
 }

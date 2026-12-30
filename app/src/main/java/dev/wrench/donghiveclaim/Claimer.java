@@ -33,6 +33,7 @@ final class Claimer {
         volatile Object gs;                 // gr4 terakhir yang diberikan composable (bisa null)
         volatile boolean done, retryable;
         int attempts;
+        int attemptCap = Pins.MAX_ATTEMPTS;
         long lastLaunch;
         Resolved.Screen screen;
         Entry(long id, long firstSeen) { this.id = id; this.firstSeen = firstSeen; this.lastSeen = firstSeen; }
@@ -45,6 +46,7 @@ final class Claimer {
     private boolean started;
     private boolean versionChecked;
     private long lastPrune;
+    private int seenRejectSeq;
     private volatile boolean disabled;
     private final Set<String> logged = ConcurrentHashMap.newKeySet();
 
@@ -104,7 +106,33 @@ final class Claimer {
                 }
             }
         });
+        // penolakan cooldown dari server: hb7(code, retryAfterSeconds, message, errorCode, nextChangeAt)
+        XposedBridge.hookAllConstructors(r.serverError, new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam param) {
+                try {
+                    Object[] a = param.args;
+                    if (a == null || a.length != 5) return;
+                    String msg = a[2] instanceof String ? (String) a[2] : null;
+                    Integer retry = a[1] instanceof Integer ? (Integer) a[1] : null;
+                    long hold = ServerCooldown.holdMs(msg, retry);
+                    if (hold < 0) return;
+                    ClaimBus.serverReject(hold);
+                    logOnce("srv:" + msg, "server menolak (cooldown): \"" + msg + "\" retryAfterSeconds=" + retry + " -> klaim giveaway ditahan minimal " + (hold / 1000) + " dtk, lalu dicoba tiap " + (Pins.SERVER_PROBE_MS / 1000) + " dtk");
+                } catch (Throwable t) {
+                    logOnce("srv-err:" + t, "hook galat server error: " + t);
+                }
+            }
+        });
         log("terpasang untuk " + Pins.PACKAGE + " " + Pins.VERSION_NAME);
+    }
+
+    /** Server menolak karena cooldown: beri semua giveaway yang masih menunggu jendela baru, supaya tidak habis sebelum cooldown selesai. */
+    private void extendWindows(long t, long holdMs) {
+        for (Entry e : entries.values()) {
+            if (e.done) continue;
+            e.windowEnd = Math.max(e.windowEnd, t + holdMs + Pins.SPAM_AFTER_MS + Pins.SERVER_PROBE_MS);
+            e.attemptCap = e.attempts + Pins.MAX_ATTEMPTS;
+        }
     }
 
     private long now() {
@@ -181,7 +209,11 @@ final class Claimer {
         long el = SystemClock.elapsedRealtime();
         Settings.refresh(el);
         long cooldownMs = Settings.cooldownMs();
-        boolean cooling = ClaimBus.giveawayCooling(el, cooldownMs);      // giveaway baru berhasil diklaim: tahan klaim giveaway (airdrop tidak terpengaruh)
+        boolean moduleCooling = ClaimBus.giveawayCooling(el, cooldownMs);
+        int rejectSeq = ClaimBus.serverRejectSeq();
+        if (rejectSeq != seenRejectSeq) { seenRejectSeq = rejectSeq; extendWindows(t, ClaimBus.serverHoldRemainingMs(el)); }
+        boolean serverLimited = ClaimBus.serverLimited(el, Pins.SERVER_PROBE_MS);
+        boolean cooling = moduleCooling || serverLimited;      // giveaway baru berhasil diklaim: tahan klaim giveaway (airdrop tidak terpengaruh)
         for (Entry e : entries.values()) {
             if (e.done) continue;
             if (t < e.windowStart) continue;
@@ -203,10 +235,10 @@ final class Claimer {
                 continue;                                    // 1 percobaan sudah keluar tanpa status; tunggu status dimuat sebelum lanjut
             }
             if (cooling) {
-                logOnce("cool:" + e.id, "giveawayId=" + e.id + ": ditahan, cooldown giveaway aktif (sisa " + (ClaimBus.giveawayRemainingMs(el, cooldownMs) / 1000) + " dtk); dicoba lagi bila cooldown habis sebelum jendela tertutup");
+                if (moduleCooling) logOnce("cool:" + e.id, "giveawayId=" + e.id + ": ditahan, cooldown modul aktif (sisa " + (ClaimBus.giveawayRemainingMs(el, cooldownMs) / 1000) + " dtk); dicoba lagi bila cooldown habis sebelum jendela tertutup");
                 continue;
             }
-            if (e.attempts >= Pins.MAX_ATTEMPTS) { finish(e, true, "batas " + Pins.MAX_ATTEMPTS + " percobaan tercapai"); continue; }
+            if (e.attempts >= e.attemptCap) { finish(e, true, "batas " + e.attemptCap + " percobaan tercapai"); continue; }
             if (t - e.lastLaunch < Pins.SPAM_GAP_MS) continue;
             Resolved.Screen s = pickScreen(e);
             if (s == null) continue;                         // belum ada view model hidup
@@ -224,7 +256,8 @@ final class Claimer {
     /** Ada giveaway yang belum selesai (menunggu timer atau sedang diklaim); dipakai pengemudi scroll untuk berhenti sementara. */
     boolean busy() {
         if (disabled) return false;
-        if (ClaimBus.giveawayCooling(SystemClock.elapsedRealtime(), Settings.cooldownMs())) return false;   // sedang ditahan, tidak ada yang perlu ditunggu
+        long el = SystemClock.elapsedRealtime();
+        if (ClaimBus.giveawayCooling(el, Settings.cooldownMs()) || ClaimBus.serverLimited(el, Pins.SERVER_PROBE_MS)) return false;   // sedang ditahan, tidak ada yang perlu ditunggu
         long t = now();
         for (Entry e : entries.values()) {
             if (!e.done && t <= e.windowEnd) return true;      // sejak kartu terlihat (termasuk menunggu timer) sampai selesai/jendela habis
