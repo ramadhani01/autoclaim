@@ -59,7 +59,7 @@ final class Pins {
     static final long SPAM_AFTER_MS = 15000;     // terus mencoba sekian ms SETELAH waktu klaim dibuka
     static final int MAX_ATTEMPTS = 120;         // batas keras permintaan per jendela
     static final int MAX_STATES_SCANNED = 500;
-    static final long STATE_WAIT_MS = 400;       // kalau tanpa jeda klaim: tunggu sebentar status kartu dimuat
+    static final long BLIND_PATIENCE_MS = 2000;  // klaim PERTAMA langsung dikirim walau status kartu belum ada; percobaan berikutnya menunggu status (maks segini)
     static final long REARM_GAP_MS = 20000;      // kartu muncul lagi setelah selama ini -> jendela baru
     static final long FORGET_MS = 30 * 60 * 1000L;
     static final int LAUNCH_MASK = 3;            // konteks default + start default (sama dengan call site aplikasi di Lhr3)

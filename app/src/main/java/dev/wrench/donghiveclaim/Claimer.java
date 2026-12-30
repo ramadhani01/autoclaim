@@ -186,8 +186,8 @@ final class Claimer {
                 if (r.gsIsMine.getBoolean(gs)) { finish(e, false, "giveaway milik sendiri, dilewati"); continue; }
                 if (!r.gsOpen.getBoolean(gs)) { finish(e, true, "giveaway sudah ditutup"); continue; }
                 if (r.gsSlots.getInt(gs) <= 0) { finish(e, true, "slot habis"); continue; }
-            } else if (e.windowStart <= e.firstSeen && t - e.firstSeen < Pins.STATE_WAIT_MS) {
-                continue;                                    // beri status kartu waktu sebentar untuk dimuat
+            } else if (e.attempts >= 1 && t - e.firstSeen < Pins.BLIND_PATIENCE_MS) {
+                continue;                                    // 1 percobaan sudah keluar tanpa status; tunggu status dimuat sebelum lanjut
             }
             if (e.attempts >= Pins.MAX_ATTEMPTS) { finish(e, true, "batas " + Pins.MAX_ATTEMPTS + " percobaan tercapai"); continue; }
             if (t - e.lastLaunch < Pins.SPAM_GAP_MS) continue;
