@@ -100,3 +100,8 @@ Log airdrop (semua berawalan `[DonghiveClaim] airdrop:`):
 ## Airdrop dua tahap (menggantikan catatan 3 detik di atas)
 - Log airdrop sebelumnya: klik rapat 3 dtk sebelum buka memicu layar "Terlalu Banyak Permintaan" dan snackbar "Airdrop belum dibuka" (klik pra-buka pasti ditolak server). Klik ke-40 jatuh 462 ms setelah `opensAt`; tiap permintaan butuh sekitar 105-415 ms.
 - Sekarang: `AIRDROP_LEAD_MS` 2000, klik pra-buka tiap `AIRDROP_PRE_GAP_MS` 250 ms (maks `AIRDROP_EARLY_MAX` 10), lalu sejak `opensAt` tiap `AIRDROP_GAP_MS` 50 ms. Semua belum dikalibrasi; belum diketahui ambang batas laju server.
+
+## Airdrop: klik pra-buka dikurangi + log balasan server (menggantikan catatan dua tahap)
+- Log 05:35: hanya 10 klik dalam sekitar 2,1 dtk (klik pertama di -2000 ms, tiap 250 ms; klik ke-10 di +83 ms), tapi layar "Terlalu Banyak Permintaan" tetap muncul, dan hasil airdrop keluar sekitar 100 ms setelah `opensAt` dengan 2 pemenang. Waktu bolak-balik permintaan sekitar 80-170 ms (`sedang klaim berakhir`).
+- Sekarang: `AIRDROP_LEAD_MS` 800, `AIRDROP_PRE_GAP_MS` 400, `AIRDROP_EARLY_MAX` 3, lalu `AIRDROP_GAP_MS` 50 sejak `opensAt`. Semua belum dikalibrasi.
+- Baru: setiap galat server (`hb7`) yang datang < 10 dtk setelah klik airdrop dicatat: `balasan server airdropId=... (X ms dari opensAt, ...): pesan=... code=... retryAfterSeconds=... errorCode=...` (maks 60 per airdrop), dan sekali per airdrop `balasan PERTAMA yang bukan 'belum dibuka' datang X ms dari opensAt`. Angka itu bahan mengukur selisih jam aplikasi-server dan melihat apa yang memicu "Terlalu Banyak Permintaan". Tidak mengubah perilaku klik.

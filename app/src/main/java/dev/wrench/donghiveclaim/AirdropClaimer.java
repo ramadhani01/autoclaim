@@ -9,6 +9,7 @@ import android.os.Process;
 
 import java.lang.reflect.InvocationTargetException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
@@ -22,6 +23,8 @@ import de.robv.android.xposed.XposedHelpers;
  */
 final class AirdropClaimer {
     private static final String TAG = "[DonghiveClaim] airdrop: ";
+    private static final int MAX_REPLY_LOGS = 60;
+    private static final long REPLY_WINDOW_MS = 10_000;        // balasan galat dianggap milik klik terakhir bila klik itu < 10 dtk lalu
 
     private static final class Entry {
         final String id;
@@ -34,6 +37,8 @@ final class AirdropClaimer {
         volatile long lastLaunch;
         volatile long lastTick;                  // putaran tick sebelumnya yang menyentuh entri ini (diagnosis)
         volatile long prevTick;
+        final AtomicInteger replyLogs = new AtomicInteger();   // jumlah balasan server yang sudah dicatat (dibatasi MAX_REPLY_LOGS)
+        volatile boolean notOpenEnded;                         // sudah dicatat balasan pertama yang BUKAN "belum dibuka"
         Entry(String id, long now) { this.id = id; this.lastSeen = now; }
     }
 
@@ -66,7 +71,40 @@ final class AirdropClaimer {
                 }
             }
         });
+        // Diagnosis: setiap galat server yang datang tak lama setelah klik airdrop dicatat beserta waktunya terhadap opensAt.
+        // hb7(code, retryAfterSeconds, message, errorCode, nextChangeAt). Tidak mengubah perilaku klik.
+        XposedBridge.hookAllConstructors(r.errorCls, new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam param) {
+                try {
+                    Object[] a = param.args;
+                    if (a == null || a.length != 5) return;
+                    onServerReply(a[0], a[1], a[2], a[3]);
+                } catch (Throwable t) {
+                    logOnce("reply-err:" + t, "hook balasan server galat: " + t);
+                }
+            }
+        });
         log("terpasang untuk " + Pins.PACKAGE + " " + Pins.VERSION_NAME);
+    }
+
+    private void onServerReply(Object code, Object retryAfter, Object message, Object errorCode) {
+        long t = now();
+        Entry best = null;
+        for (Entry e : entries.values()) {
+            if (e.attempts > 0 && t - e.lastLaunch < REPLY_WINDOW_MS && (best == null || e.lastLaunch > best.lastLaunch)) best = e;
+        }
+        if (best == null || best.replyLogs.get() >= MAX_REPLY_LOGS) return;
+        best.replyLogs.incrementAndGet();
+        AirdropLogic.Snapshot s = best.snap;
+        String rel = s == null || s.opensMs == AirdropLogic.NO_TIME ? "opensAt kosong" : (t - s.opensMs) + " ms dari opensAt";
+        String msg = message instanceof String ? (String) message : String.valueOf(message);
+        log("balasan server airdropId=" + best.id + " (" + rel + ", klik terakhir ke-" + best.attempts + " " + (t - best.lastLaunch) + " ms lalu): pesan=\"" + msg
+                + "\" code=" + code + " retryAfterSeconds=" + retryAfter + " errorCode=" + errorCode);
+        boolean notOpen = msg.toLowerCase(java.util.Locale.ROOT).contains("belum dibuka");
+        if (!notOpen && !best.notOpenEnded) {
+            best.notOpenEnded = true;
+            log("airdropId=" + best.id + ": balasan PERTAMA yang bukan 'belum dibuka' datang " + rel + " (bahan koreksi selisih jam)");
+        }
     }
 
     private long now() {

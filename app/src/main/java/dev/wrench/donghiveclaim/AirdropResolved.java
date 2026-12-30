@@ -6,16 +6,16 @@ import java.lang.reflect.Modifier;
 
 /** Memuat dan memvalidasi semua kelas/field/metode airdrop yang dipin. Gagal sedikit saja -> exception -> fitur airdrop mati (giveaway tidak terpengaruh). */
 final class AirdropResolved {
-    final Class<?> embedCls, stateCls, resultCls, clickCls;
+    final Class<?> embedCls, stateCls, resultCls, clickCls, errorCls;
     final Method composable, click, clock;
     final Field embedId, embedOpensAt, embedClosesAt;
     final Field stateStatus, stateEligible, stateClaimedByMe, stateMyExp;
 
-    private AirdropResolved(Class<?> embedCls, Class<?> stateCls, Class<?> resultCls, Class<?> clickCls,
+    private AirdropResolved(Class<?> embedCls, Class<?> stateCls, Class<?> resultCls, Class<?> clickCls, Class<?> errorCls,
                             Method composable, Method click, Method clock,
                             Field embedId, Field embedOpensAt, Field embedClosesAt,
                             Field stateStatus, Field stateEligible, Field stateClaimedByMe, Field stateMyExp) {
-        this.embedCls = embedCls; this.stateCls = stateCls; this.resultCls = resultCls; this.clickCls = clickCls;
+        this.embedCls = embedCls; this.stateCls = stateCls; this.resultCls = resultCls; this.clickCls = clickCls; this.errorCls = errorCls;
         this.composable = composable; this.click = click; this.clock = clock;
         this.embedId = embedId; this.embedOpensAt = embedOpensAt; this.embedClosesAt = embedClosesAt;
         this.stateStatus = stateStatus; this.stateEligible = stateEligible;
@@ -58,7 +58,16 @@ final class AirdropResolved {
         }
         clock.setAccessible(true);
 
-        return new AirdropResolved(embed, state, result, clickCls, composable, click, clock,
+        Class<?> err = cl.loadClass(Pins.SERVER_ERROR);
+        boolean hasCtor = false;
+        for (java.lang.reflect.Constructor<?> c : err.getDeclaredConstructors()) {
+            Class<?>[] ps = c.getParameterTypes();
+            if (ps.length == 5 && ps[0] == Integer.class && ps[1] == Integer.class
+                    && ps[2] == String.class && ps[3] == String.class && ps[4] == String.class) hasCtor = true;
+        }
+        if (!hasCtor) throw new IllegalStateException(Pins.SERVER_ERROR + "(Integer, Integer, String, String, String) tidak ditemukan");
+
+        return new AirdropResolved(embed, state, result, clickCls, err, composable, click, clock,
                 typed(embed, Pins.AIRDROP_EMBED_ID, String.class),
                 typed(embed, Pins.AIRDROP_EMBED_OPENS_AT, String.class),
                 typed(embed, Pins.AIRDROP_EMBED_CLOSES_AT, String.class),
