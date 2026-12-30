@@ -4,9 +4,25 @@ Modul LSPosed untuk `com.anichin.donghub` versi 6.0. Setelah dipasang, modul jal
 Begitu kartu giveaway termuat dan terlihat bisa diklaim, modul memanggil fungsi klaim bawaan aplikasi (yang sama dengan tombol "Klaim Sekarang").
 Tidak perlu laptop, kabel, atau frida. Aplikasi Donghive tidak diubah, jadi tanda tangannya tetap asli.
 
-Modul punya dua fitur yang dipasang terpisah (kalau satu menolak, yang lain tetap jalan):
+Modul punya tiga fitur yang dipasang terpisah (kalau satu menolak, yang lain tetap jalan):
 - **Giveaway**: klaim kartu giveaway di komentar/episode (`Claimer`).
 - **Airdrop EXP**: klaim kartu "Airdrop EXP turun!" di chat global (`AirdropClaimer`).
+- **Auto scroll Chat Global**: menjaga chat tetap di pesan terbaru supaya kartu giveaway/airdrop selalu ter-render (`ChatDriver`, menu di ikon modul).
+
+## Auto scroll Chat Global
+Pengemudi menekan pil **"N pesan baru"** milik aplikasi (composable `d91.y`, callback `ai4` yang sama dengan sentuhan jari) begitu pil itu muncul dan `count > 0`.
+- **Berhenti saat klaim**: selama ada giveaway yang jendela klaimnya berjalan, atau airdrop yang sudah/akan segera dibuka (`SCROLL_PAUSE_LEAD_MS`), pil tidak ditekan. Lanjut otomatis setelah klaim selesai atau ditolak.
+- **Cooldown setelah klaim berhasil** (bawaan 10 menit, bisa diatur): scroll jalan terus tanpa berhenti. Pengklaim TETAP aktif selama cooldown, jadi airdrop yang muncul di masa itu tetap dicoba. Cooldown hanya dimulai oleh klaim yang dikirim modul ini sendiri (kartu riwayat yang sudah berstatus "diklaim" tidak memulainya).
+- **Menu** (buka ikon "Donghive Auto Claim"): auto scroll nyala/mati, berhenti-saat-klaim nyala/mati, menit cooldown. Dibaca Donghive tiap 2 detik lewat XSharedPreferences, tanpa tutup paksa. Modul harus sudah diaktifkan di LSPosed supaya file pengaturan bisa dibaca Donghive.
+- Syarat: layar menyala dan Donghive di foreground pada Chat Global (Compose tidak merender di background).
+- Log berawalan `[DonghiveClaim] scroll:`: `terpasang`, `auto scroll MENYALA/MATI`, `scroll DIJEDA`, `scroll dilanjutkan`, `cooldown dimulai`, `pil pesan baru ditekan`, `MENOLAK auto scroll` (pin tidak cocok).
+
+## Belum terbukti untuk auto scroll (perlu dicoba di HP)
+- Pin scroll (`d91`, `d91.y`, `s17`, `nu4`, `j0`) dicek statis terhadap `base.apk` (sha256 `114992cd...`) dengan `tools/verify_scroll_pins.py`: semua cocok. Perilaku saat jalan belum pernah dilihat.
+- Bahwa klik pil benar-benar menggulir ke pesan terbaru adalah dugaan dari struktur (`ru2` memanggil `ow5.f(0, ...)`); yang pasti hanya jalurnya.
+- Belum diketahui apakah saat posisi sudah di bawah, aplikasi otomatis mengikuti pesan baru. Modul hanya menekan pil, tidak menggulir sendiri.
+- Aturan "sibuk" (kapan scroll berhenti), `SCROLL_*` di `Pins.java`, dan cooldown 10 menit (dari kamu) belum dikalibrasi/terverifikasi di aplikasi. Cooldown diasumsikan berlaku untuk giveaway DAN airdrop.
+- `SettingsActivity` dan `XSharedPreferences` belum pernah dijalankan; kode dikompilasi di sini hanya terhadap stub buatan sendiri.
 
 ## Cara kerja airdrop EXP
 Modul membaca setiap kartu airdrop yang dirender aplikasi (composable `ht0.a`): id, `opensAt`, `closesAt`, status, catatan, dan callback tombolnya.
@@ -61,4 +77,5 @@ Log airdrop (semua berawalan `[DonghiveClaim] airdrop:`):
 
 ## Alat bantu (`tools/`)
 - `python3 tools/verify_airdrop_pins.py base.apk`   periksa pin airdrop terhadap APK. Jalankan ulang setiap Donghive diperbarui; kalau ada yang GAGAL, nama R8-nya berubah dan `Pins.java` harus diturunkan ulang.
-- `sh tools/check_logic.sh`   jalankan pemeriksaan logika murni airdrop (butuh JDK 17+, tanpa Android).
+- `python3 tools/verify_scroll_pins.py base.apk`   periksa pin auto scroll terhadap APK (jalankan ulang setiap Donghive diperbarui).
+- `sh tools/check_logic.sh`   jalankan pemeriksaan logika murni airdrop dan scroll (butuh JDK 17+, tanpa Android).

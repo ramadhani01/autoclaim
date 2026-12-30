@@ -98,4 +98,32 @@ final class Pins {
     static final long FORGET_MS = 30 * 60 * 1000L;
     static final int LAUNCH_MASK = 3;            // konteks default + start default (sama dengan call site aplikasi di Lhr3)
     static final int CLAIM_FLAG = 1;             // flag konstruktor coroutine: 1 = klaim, 0 = batalkan
+
+    // ---------- Auto scroll Chat Global (layar d91, view model sv4) ----------
+    // Pil "N pesan baru" = composable static d91.y(boolean visible, int count, long color, ai4 onClick, s17 modifier, xk4 composer, int changed).
+    // Dibaca dari call site di d91.q: visible = (c08.j() > 0 && !ev4.z), count = c08.j(), onClick = Lj0 (kasus 27) -> launch ru2(ow5) lalu c08.k(0).
+    // Konstruktor lambda isi pil nu4(long, ai4 onClick, is4, int count) memuat string "Pesan baru" dan " pesan baru" (jangkar).
+    // Statis: kasus 27 j0.a() dipastikan memetakan ke blok launch rud.T(..., ru2(ow5)) + c08.k(0); ru2 memanggil ow5.f(0, ...) / ow5.m(ow5, 0, ...) (indeks 0).
+    // BELUM terbukti di perangkat: bahwa itu menggulir daftar ke pesan terbaru (dugaan: ow5 = LazyListState, daftar terbalik, indeks 0 = terbaru).
+    static final String SCROLL_SCREEN = "d91";
+    static final String SCROLL_SCREEN_VM = "sv4";        // parameter pertama d91.q; sama dengan view model chat global
+    static final String SCROLL_SCREEN_METHOD = "q";
+    static final String PILL_COMPOSABLE_METHOD = "y";
+    static final String MODIFIER = "s17";
+    static final int PILL_ARG_VISIBLE = 0;
+    static final int PILL_ARG_COUNT = 1;
+    static final int PILL_ARG_CLICK = 3;
+
+    // penyetelan scroll (BELUM DIKALIBRASI; nilai awal tebakan)
+    static final long SCROLL_IDLE_MS = 250;              // tidur terpanjang worker scroll
+    static final long SCROLL_CLICK_DELAY_MS = 150;       // tunggu sekian ms setelah pil muncul supaya komposisi tenang sebelum diklik
+    static final long SCROLL_GAP_MS = 400;               // jeda minimum antar klik pil
+    static final int SCROLL_MAX_CLICKS = 5;              // batas klik per kemunculan pil (pil bisa basi bila layar ditinggalkan)
+    static final long SCROLL_PAUSE_LEAD_MS = 5000;       // airdrop yang akan dibuka dalam sekian ms sudah dianggap "sedang diklaim" (scroll berhenti)
+
+    // nilai bawaan menu (kunci di SettingsKeys)
+    static final boolean DEFAULT_AUTOSCROLL = true;
+    static final boolean DEFAULT_PAUSE_ON_CLAIM = true;
+    static final int DEFAULT_COOLDOWN_MIN = 10;          // DARI USER (cooldown setelah klaim berhasil); belum terverifikasi di aplikasi
+    static final int MAX_COOLDOWN_MIN = 180;
 }

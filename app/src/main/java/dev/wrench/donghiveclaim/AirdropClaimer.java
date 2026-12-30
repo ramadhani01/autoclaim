@@ -29,7 +29,7 @@ final class AirdropClaimer {
         volatile Object onClaim;                 // ai4 terakhir yang diberikan composable
         volatile long lastSeen;
         volatile boolean done;
-        boolean announced;                       // hanya airdrop yang memang akan dicoba yang dicatat di log
+        volatile boolean announced;              // hanya airdrop yang memang akan dicoba yang dicatat di log (dibaca juga oleh busy())
         volatile int attempts;                   // ditulis worker, dibaca onCard
         volatile long lastLaunch;
         Entry(String id, long now) { this.id = id; this.lastSeen = now; }
@@ -213,6 +213,20 @@ final class AirdropClaimer {
             default: why = String.valueOf(v);
         }
         log("airdropId=" + e.id + ": " + why + " (klik=" + e.attempts + ")");
+        if (v == AirdropLogic.Verdict.DONE_CLAIMED && e.attempts > 0) ClaimBus.success();   // hanya klaim yang kita kirim sendiri yang memulai cooldown
+    }
+
+    /** Ada airdrop yang sedang/akan segera diklaim (dipakai pengemudi scroll untuk berhenti sementara). */
+    boolean busy() {
+        if (disabled) return false;
+        long t = now();
+        for (Entry e : entries.values()) {
+            if (e.done || !e.announced) continue;
+            AirdropLogic.Snapshot s = e.snap;
+            if (s == null) continue;
+            if (s.opensMs == AirdropLogic.NO_TIME || t >= s.opensMs - Pins.SCROLL_PAUSE_LEAD_MS) return true;
+        }
+        return false;
     }
 
     private void launch(final String id, final Object cb, final int attempt, final String rel) {

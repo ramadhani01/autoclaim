@@ -183,7 +183,11 @@ final class Claimer {
             if (t > e.windowEnd) { finish(e, true, "jendela mencoba habis"); continue; }
             Object gs = e.gs;
             if (gs != null) {
-                if (r.gsClaimedByMe.getBoolean(gs)) { finish(e, false, "BERHASIL: status menunjukkan sudah kamu klaim"); continue; }
+                if (r.gsClaimedByMe.getBoolean(gs)) {
+                    finish(e, false, "BERHASIL: status menunjukkan sudah kamu klaim");
+                    if (e.attempts >= 1) ClaimBus.success();     // kartu riwayat yang tidak pernah kita klaim tidak memulai cooldown
+                    continue;
+                }
                 if (r.gsIsMine.getBoolean(gs)) { finish(e, false, "giveaway milik sendiri, dilewati"); continue; }
                 if (!r.gsOpen.getBoolean(gs)) { finish(e, true, "giveaway sudah ditutup"); continue; }
                 if (r.gsSlots.getInt(gs) <= 0) { finish(e, true, "slot habis"); continue; }
@@ -203,6 +207,16 @@ final class Claimer {
             lastPrune = t;
             for (Entry e : entries.values()) if (t - e.lastSeen > Pins.FORGET_MS) entries.remove(e.id);
         }
+    }
+
+    /** Ada giveaway yang jendela klaimnya sedang berjalan (dipakai pengemudi scroll untuk berhenti sementara). */
+    boolean busy() {
+        if (disabled) return false;
+        long t = now();
+        for (Entry e : entries.values()) {
+            if (!e.done && t >= e.windowStart && t <= e.windowEnd) return true;
+        }
+        return false;
     }
 
     private void finish(Entry e, boolean retryable, String why) {
