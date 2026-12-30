@@ -80,9 +80,9 @@ final class Pins {
     // penyetelan airdrop (BELUM DIKALIBRASI; nilai awal tebakan)
     static final long AIRDROP_POLL_MS = 10;      // jaring pengaman saat menunggu status kartu berubah (pemicu utamanya onCard)
     static final long AIRDROP_IDLE_MS = 250;     // tidur terpanjang worker; sisa waktu dihitung tepat oleh AirdropLogic.nextDelayMs
-    static final long AIRDROP_LEAD_MS = 800;     // mulai klik 0,8 dtk SEBELUM opensAt (jam aplikasi k5a.a() = jam lokal + selisih server). Belum dikalibrasi; selisih jam aplikasi-server belum diukur (log "balasan server" akan memberi datanya)
-    static final int AIRDROP_EARLY_MAX = 3;      // maksimal klik sebelum opensAt (800 ms / AIRDROP_PRE_GAP_MS = 2, plus satu); klik terlalu awal ditolak server dan diduga ikut dihitung batas laju
-    static final long AIRDROP_PRE_GAP_MS = 400;  // jeda antar klik SEBELUM opensAt. Belum dikalibrasi
+    static final long AIRDROP_LEAD_MS = 2000;    // mulai spam 2 dtk SEBELUM opensAt (jam aplikasi k5a.a() = jam lokal + selisih server), seperti giveaway (LEAD_MS 3000) tapi 2 dtk. Belum dikalibrasi; selisih jam aplikasi-server belum diukur (log "balasan server" akan memberi datanya)
+    static final int AIRDROP_EARLY_MAX = 360;    // sama dengan giveaway: klik sebelum opensAt tidak dibatasi tersendiri, hanya oleh AIRDROP_MAX_ATTEMPTS (tiap klik menunggu klik sebelumnya selesai, jadi di praktik lebih sedikit dari 2000/50)
+    static final long AIRDROP_PRE_GAP_MS = 50;   // jeda antar klik SEBELUM opensAt = sama dengan sesudah buka dan sama dengan SPAM_GAP_MS giveaway. Log lama: klik pra-buka rapat (3 dtk) memicu layar "Terlalu Banyak Permintaan" dan snackbar "Airdrop belum dibuka"; belum diketahui apakah 2 dtk aman
     static final long AIRDROP_GAP_MS = 50;       // jeda minimum antar klik (sebelumnya 120); sekitar 3 frame 60 Hz supaya status "sedang klaim" sempat tampil
     static final int AIRDROP_MAX_ATTEMPTS = 360; // batas keras klik per airdrop; sama dengan MAX_ATTEMPTS giveaway (sekitar 18 dtk pada jeda 50 ms)
     static final long AIRDROP_FORGET_MS = 30 * 60 * 1000L;
@@ -125,6 +125,7 @@ final class Pins {
     // nilai bawaan menu (kunci di SettingsKeys)
     static final boolean DEFAULT_AUTOSCROLL = true;
     static final boolean DEFAULT_PAUSE_ON_CLAIM = true;
+    static final boolean DEFAULT_AIRDROP_CLAIM = true;   // true = perilaku lama (airdrop diklaim); saklar di menu modul
     // ---------- Penolakan cooldown dari server ----------
     // hb7 = hasil galat generik aplikasi: Error(message, code, retryAfterSeconds, errorCode, nextChangeAt); toString memuat "retryAfterSeconds=".
     // Konstruktor utama: hb7(Integer code, Integer retryAfterSeconds, String message, String errorCode, String nextChangeAt).

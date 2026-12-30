@@ -40,6 +40,10 @@ final class Settings {
         return prefs == null ? Pins.DEFAULT_PAUSE_ON_CLAIM : prefs.getBoolean(SettingsKeys.PAUSE_ON_CLAIM, Pins.DEFAULT_PAUSE_ON_CLAIM);
     }
 
+    static synchronized boolean airdropClaim() {
+        return prefs == null ? Pins.DEFAULT_AIRDROP_CLAIM : prefs.getBoolean(SettingsKeys.AIRDROP_CLAIM, Pins.DEFAULT_AIRDROP_CLAIM);
+    }
+
     static synchronized long cooldownMs() {
         int min = prefs == null ? Pins.DEFAULT_COOLDOWN_MIN : prefs.getInt(SettingsKeys.COOLDOWN_MIN, Pins.DEFAULT_COOLDOWN_MIN);
         return ScrollLogic.cooldownMs(min, Pins.MAX_COOLDOWN_MIN);

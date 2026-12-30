@@ -90,6 +90,16 @@ public final class AirdropLogicCheck {
         eq("dua tahap: sejak buka tidur pakai gap 50", 30L, nextDelayMs(sp, 10_020, tt, 9, 10_000, 10));
         eq("dua tahap: jatah awal habis -> tunggu buka", 500L, nextDelayMs(sp, 9_500, tt, 10, 9_400, 10));
 
+        // seperti giveaway tapi 2 dtk: spam rapat (50 ms) dari 2000 ms sebelum buka, tanpa jatah awal terpisah
+        Tuning tg = new Tuning(2000, 360, 360, 50, 50);
+        eq("giveaway-like: 2001 ms sebelum buka -> WAIT", Verdict.WAIT, decide(sp, 7_999, tg, 0, 0));
+        eq("giveaway-like: tepat 2000 ms sebelum buka -> klik pertama", Verdict.ATTEMPT, decide(sp, 8_000, tg, 0, 0));
+        eq("giveaway-like: pra-buka, 49 ms setelah klik -> WAIT", Verdict.WAIT, decide(sp, 8_049, tg, 1, 8_000));
+        eq("giveaway-like: pra-buka, 50 ms setelah klik -> ATTEMPT", Verdict.ATTEMPT, decide(sp, 8_050, tg, 1, 8_000));
+        eq("giveaway-like: 40 klik pra-buka tidak menghabiskan jatah awal", Verdict.ATTEMPT, decide(sp, 9_950, tg, 39, 9_900));
+        eq("giveaway-like: masih claiming -> WAIT", Verdict.WAIT, decide(snap(op, cl, false, false, false, null, true), 9_000, tg, 5, 8_900));
+        eq("giveaway-like: tidur pra-buka pakai gap 50", 30L, nextDelayMs(sp, 8_020, tg, 1, 8_000, 10));
+
         System.out.println((total - fails) + "/" + total + " lolos");
         if (fails > 0) System.exit(1);
     }

@@ -51,10 +51,11 @@ public final class SettingsActivity extends Activity {
         root.addView(note);
 
         root.addView(toggle("Auto scroll Chat Global (tekan \"pesan baru\" otomatis)", SettingsKeys.AUTOSCROLL, Pins.DEFAULT_AUTOSCROLL));
+        root.addView(toggle("Auto klaim airdrop EXP", SettingsKeys.AIRDROP_CLAIM, Pins.DEFAULT_AIRDROP_CLAIM));
         root.addView(toggle("Berhenti scroll saat giveaway/airdrop sedang diklaim", SettingsKeys.PAUSE_ON_CLAIM, Pins.DEFAULT_PAUSE_ON_CLAIM));
 
         TextView cdLabel = new TextView(this);
-        cdLabel.setText("Cooldown setelah klaim giveaway berhasil (menit). Selama cooldown: giveaway TIDAK diklaim, airdrop tetap diklaim, scroll jalan terus tanpa berhenti. 0 = tanpa cooldown.");
+        cdLabel.setText("Cooldown setelah klaim giveaway berhasil (menit). Selama cooldown: giveaway TIDAK diklaim, airdrop tetap diklaim (bila saklar auto klaim airdrop menyala), scroll jalan terus tanpa berhenti. 0 = tanpa cooldown.");
         cdLabel.setPadding(0, pad, 0, 0);
         root.addView(cdLabel);
 

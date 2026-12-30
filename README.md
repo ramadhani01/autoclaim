@@ -13,7 +13,7 @@ Modul punya tiga fitur yang dipasang terpisah (kalau satu menolak, yang lain tet
 Pengemudi menekan pil **"N pesan baru"** milik aplikasi (composable `d91.y`, callback `ai4` yang sama dengan sentuhan jari) begitu pil itu muncul dan `count > 0`.
 - **Berhenti saat klaim**: sejak kartu giveaway/airdrop terlihat (termasuk saat masih menunggu timer "bisa diklaim N detik") sampai klaimnya selesai atau ditolak, pil tidak ditekan. Pengaman: satu rentetan jeda dibatasi `SCROLL_PAUSE_MAX_MS` (120 dtk, belum dikalibrasi), lalu scroll lanjut.
 - **Cooldown setelah klaim giveaway berhasil** (bawaan 0 = mati; bisa diatur di menu modul. Catatan: nilai yang sudah pernah disimpan di menu menimpa bawaan, jadi set ulang ke 0): klaim GIVEAWAY ditahan total selama cooldown (kartu giveaway baru dicatat tapi tidak diklik; kalau cooldown habis sebelum jendelanya tutup, klaim dilanjutkan). Klaim AIRDROP tetap jalan seperti biasa selama cooldown. Scroll juga jalan terus tanpa jeda. Cooldown hanya dimulai oleh klaim giveaway yang dikirim modul ini sendiri (kartu riwayat yang sudah berstatus "diklaim" tidak memulainya). Berhasilnya airdrop TIDAK mengunci giveaway (asumsi, belum diverifikasi).
-- **Menu** (buka ikon "Donghive Auto Claim"): auto scroll nyala/mati, berhenti-saat-klaim nyala/mati, menit cooldown. Dibaca Donghive tiap 2 detik lewat XSharedPreferences, tanpa tutup paksa. Modul harus sudah diaktifkan di LSPosed supaya file pengaturan bisa dibaca Donghive.
+- **Menu** (buka ikon "Donghive Auto Claim"): auto scroll nyala/mati, auto klaim airdrop nyala/mati (bawaan nyala), berhenti-saat-klaim nyala/mati, menit cooldown. Dibaca Donghive tiap 2 detik lewat XSharedPreferences, tanpa tutup paksa. Modul harus sudah diaktifkan di LSPosed supaya file pengaturan bisa dibaca Donghive.
 - Syarat: layar menyala dan Donghive di foreground pada Chat Global (Compose tidak merender di background).
 - Log berawalan `[DonghiveClaim] scroll:`: `terpasang`, `auto scroll MENYALA/MATI`, `scroll DIJEDA`, `scroll dilanjutkan`, `cooldown dimulai`, `pil pesan baru ditekan`, `MENOLAK auto scroll` (pin tidak cocok).
 
@@ -105,3 +105,14 @@ Log airdrop (semua berawalan `[DonghiveClaim] airdrop:`):
 - Log 05:35: hanya 10 klik dalam sekitar 2,1 dtk (klik pertama di -2000 ms, tiap 250 ms; klik ke-10 di +83 ms), tapi layar "Terlalu Banyak Permintaan" tetap muncul, dan hasil airdrop keluar sekitar 100 ms setelah `opensAt` dengan 2 pemenang. Waktu bolak-balik permintaan sekitar 80-170 ms (`sedang klaim berakhir`).
 - Sekarang: `AIRDROP_LEAD_MS` 800, `AIRDROP_PRE_GAP_MS` 400, `AIRDROP_EARLY_MAX` 3, lalu `AIRDROP_GAP_MS` 50 sejak `opensAt`. Semua belum dikalibrasi.
 - Baru: setiap galat server (`hb7`) yang datang < 10 dtk setelah klik airdrop dicatat: `balasan server airdropId=... (X ms dari opensAt, ...): pesan=... code=... retryAfterSeconds=... errorCode=...` (maks 60 per airdrop), dan sekali per airdrop `balasan PERTAMA yang bukan 'belum dibuka' datang X ms dari opensAt`. Angka itu bahan mengukur selisih jam aplikasi-server dan melihat apa yang memicu "Terlalu Banyak Permintaan". Tidak mengubah perilaku klik.
+
+## Saklar auto klaim airdrop
+- Menu modul punya saklar "Auto klaim airdrop EXP" (`SettingsKeys.AIRDROP_CLAIM`, bawaan `Pins.DEFAULT_AIRDROP_CLAIM` = true). Mati: `AirdropClaimer` tidak mengirim klik sama sekali dan tidak dihitung sibuk oleh auto scroll; kartu tetap dicatat supaya airdrop yang masih terbuka langsung diklaim begitu saklar dinyalakan lagi.
+- Perubahan dibaca dalam beberapa detik (XSharedPreferences, tiap 2 dtk). Klik yang sudah terkirim sebelum saklar dimatikan tidak bisa ditarik kembali.
+- Log: `[DonghiveClaim] airdrop: auto klaim airdrop MENYALA` / `MATI`.
+- Belum dicoba di HP; kode ini belum dikompilasi di sini (hanya `sh tools/check_logic.sh` untuk logika murni yang lolos).
+
+## Airdrop: spam seperti giveaway, mulai 2 detik sebelum buka (menggantikan catatan klik pra-buka dikurangi)
+- `AIRDROP_LEAD_MS` 800 -> 2000, `AIRDROP_PRE_GAP_MS` 400 -> 50, `AIRDROP_EARLY_MAX` 3 -> 360 (tidak lagi membatasi; hanya `AIRDROP_MAX_ATTEMPTS` 360). Pola sekarang sama dengan giveaway (spam tiap 50 ms, tiap klik menunggu klik sebelumnya selesai), hanya mulainya 2 dtk sebelum `opensAt` (giveaway 3 dtk).
+- Belum terbukti: log lama menunjukkan klik pra-buka yang rapat memicu layar "Terlalu Banyak Permintaan" dan snackbar "Airdrop belum dibuka" (airdrop tidak punya penahan cooldown server seperti giveaway). Kalau muncul lagi, naikkan `AIRDROP_PRE_GAP_MS` atau turunkan `AIRDROP_LEAD_MS`.
+

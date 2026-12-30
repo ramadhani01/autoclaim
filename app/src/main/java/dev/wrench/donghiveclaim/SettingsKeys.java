@@ -9,5 +9,6 @@ final class SettingsKeys {
 
     static final String AUTOSCROLL = "autoscroll";
     static final String PAUSE_ON_CLAIM = "pause_on_claim";
+    static final String AIRDROP_CLAIM = "airdrop_claim";
     static final String COOLDOWN_MIN = "cooldown_min";
 }

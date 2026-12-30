@@ -6,6 +6,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.Process;
+import android.os.SystemClock;
 
 import java.lang.reflect.InvocationTargetException;
 import java.util.concurrent.ConcurrentHashMap;
@@ -33,6 +34,7 @@ final class AirdropClaimer {
         volatile long lastSeen;
         volatile boolean done;
         volatile boolean announced;              // hanya airdrop yang memang akan dicoba yang dicatat di log (dibaca juga oleh busy())
+        volatile boolean pendingAnnounce;        // kartu baru yang datang saat saklar airdrop MATI; diumumkan begitu saklar menyala
         volatile int attempts;                   // ditulis worker, dibaca onCard
         volatile long lastLaunch;
         volatile long lastTick;                  // putaran tick sebelumnya yang menyentuh entri ini (diagnosis)
@@ -52,6 +54,7 @@ final class AirdropClaimer {
     private boolean versionChecked;
     private long lastPrune;
     private volatile boolean disabled;
+    private volatile int enabledState = -1;                  // -1 belum diketahui, 0 saklar mati, 1 saklar nyala (hanya untuk log perubahan)
     private final java.util.Set<String> logged = ConcurrentHashMap.newKeySet();
 
     AirdropClaimer(AirdropResolved r) { this.r = r; }
@@ -148,20 +151,34 @@ final class AirdropClaimer {
         if (fresh) {
             AirdropLogic.Verdict v = AirdropLogic.decide(s, t, tuning, 0, 0L);
             if (v == AirdropLogic.Verdict.WAIT || v == AirdropLogic.Verdict.ATTEMPT) {
-                e.announced = true;
-                if (opens != AirdropLogic.NO_TIME && opens > t) {
-                    log("dijadwalkan airdropId=" + id + ": dibuka " + ((opens - t) / 1000) + " dtk lagi, klik pertama " + Pins.AIRDROP_LEAD_MS + " ms sebelumnya"
-                            + " (selisih jam aplikasi-lokal " + (t - System.currentTimeMillis()) + " ms, callback klik " + (e.onClaim != null ? "ada" : "BELUM ada") + ")");
-                } else {
-                    log("airdropId=" + id + (opens == AirdropLogic.NO_TIME ? " tanpa jeda" : " sudah dibuka") + ", mulai mengklaim");
-                }
-                if (!eligible) log("airdropId=" + id + ": status eligible=false (server kemungkinan menolak), tetap dicoba");
+                if (airdropOn()) announce(e, s, t);
+                else e.pendingAnnounce = true;               // saklar mati: kartu tetap dicatat (callback klik disimpan), tapi tidak diumumkan/diklik
             }
         }
         startOnce();
         // Bangunkan worker hanya saat ada yang berubah (kartu baru, callback baru, atau status kartu berubah),
         // supaya klik ulang tidak menunggu tidur worker habis.
         if (fresh || newCb || !s.sameInputs(prev)) wake();
+    }
+
+    /** Saklar airdrop dari menu modul. Dibaca lewat Settings (XSharedPreferences, dicek ulang tiap 2 detik). */
+    private boolean airdropOn() {
+        Settings.refresh(SystemClock.elapsedRealtime());
+        return Settings.airdropClaim();
+    }
+
+    private void announce(Entry e, AirdropLogic.Snapshot s, long t) {
+        e.announced = true;
+        e.pendingAnnounce = false;
+        String id = e.id;
+        long opens = s.opensMs;
+        if (opens != AirdropLogic.NO_TIME && opens > t) {
+            log("dijadwalkan airdropId=" + id + ": dibuka " + ((opens - t) / 1000) + " dtk lagi, klik pertama " + Pins.AIRDROP_LEAD_MS + " ms sebelumnya"
+                    + " (selisih jam aplikasi-lokal " + (t - System.currentTimeMillis()) + " ms, callback klik " + (e.onClaim != null ? "ada" : "BELUM ada") + ")");
+        } else {
+            log("airdropId=" + id + (opens == AirdropLogic.NO_TIME ? " tanpa jeda" : " sudah dibuka") + ", mulai mengklaim");
+        }
+        if (!s.eligible) log("airdropId=" + id + ": status eligible=false (server kemungkinan menolak), tetap dicoba");
     }
 
     private final Runnable tickTask = new Runnable() {
@@ -213,6 +230,13 @@ final class AirdropClaimer {
     private long tick() {
         checkVersionOnce();
         if (disabled) return Pins.AIRDROP_IDLE_MS;
+        boolean on = airdropOn();
+        int state = on ? 1 : 0;
+        if (state != enabledState) {
+            enabledState = state;
+            log(on ? "auto klaim airdrop MENYALA" : "auto klaim airdrop MATI (kartu tetap dicatat, tidak ada klik)");
+        }
+        if (!on) return Pins.AIRDROP_IDLE_MS;                // tidak ada klik sama sekali selama saklar mati
         long t = now();
         long next = Pins.AIRDROP_IDLE_MS;                    // batas tidur terpanjang; tidur panjang bisa molor bila HP sempat sleep
         for (Entry e : entries.values()) {
@@ -220,6 +244,7 @@ final class AirdropClaimer {
             e.prevTick = e.lastTick; e.lastTick = t;
             AirdropLogic.Snapshot s = e.snap;
             AirdropLogic.Verdict v = AirdropLogic.decide(s, t, tuning, e.attempts, e.lastLaunch);
+            if (e.pendingAnnounce && (v == AirdropLogic.Verdict.WAIT || v == AirdropLogic.Verdict.ATTEMPT)) announce(e, s, t);
             if (v == AirdropLogic.Verdict.ATTEMPT) {
                 Object cb = e.onClaim;
                 if (cb == null) {                            // kartu belum pernah memberi callback; onCard akan membangunkan
@@ -267,7 +292,7 @@ final class AirdropClaimer {
 
     /** Ada airdrop yang belum selesai (menunggu dibuka atau sedang diklaim); dipakai pengemudi scroll untuk berhenti sementara. */
     boolean busy() {
-        if (disabled) return false;
+        if (disabled || !Settings.airdropClaim()) return false;   // saklar mati: tidak ada yang ditunggu, scroll tidak perlu berhenti
         for (Entry e : entries.values()) {
             if (e.done || !e.announced) continue;
             if (e.snap != null) return true;                  // airdrop yang akan dicoba dan belum selesai, termasuk saat menunggu dibuka
