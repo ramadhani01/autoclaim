@@ -54,7 +54,7 @@ public final class SettingsActivity extends Activity {
         root.addView(toggle("Berhenti scroll saat giveaway/airdrop sedang diklaim", SettingsKeys.PAUSE_ON_CLAIM, Pins.DEFAULT_PAUSE_ON_CLAIM));
 
         TextView cdLabel = new TextView(this);
-        cdLabel.setText("Cooldown setelah klaim berhasil (menit). Selama cooldown scroll jalan terus tanpa berhenti; 0 = tanpa cooldown.");
+        cdLabel.setText("Cooldown setelah klaim giveaway berhasil (menit). Selama cooldown: giveaway TIDAK diklaim, airdrop tetap diklaim, scroll jalan terus tanpa berhenti. 0 = tanpa cooldown.");
         cdLabel.setPadding(0, pad, 0, 0);
         root.addView(cdLabel);
 

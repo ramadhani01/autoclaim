@@ -6,6 +6,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.Process;
+import android.os.SystemClock;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -177,6 +178,10 @@ final class Claimer {
         checkVersionOnce();
         if (disabled) return;
         long t = now();
+        long el = SystemClock.elapsedRealtime();
+        Settings.refresh(el);
+        long cooldownMs = Settings.cooldownMs();
+        boolean cooling = ClaimBus.giveawayCooling(el, cooldownMs);      // giveaway baru berhasil diklaim: tahan klaim giveaway (airdrop tidak terpengaruh)
         for (Entry e : entries.values()) {
             if (e.done) continue;
             if (t < e.windowStart) continue;
@@ -185,7 +190,10 @@ final class Claimer {
             if (gs != null) {
                 if (r.gsClaimedByMe.getBoolean(gs)) {
                     finish(e, false, "BERHASIL: status menunjukkan sudah kamu klaim");
-                    if (e.attempts >= 1) ClaimBus.success();     // kartu riwayat yang tidak pernah kita klaim tidak memulai cooldown
+                    if (e.attempts >= 1) {                      // kartu riwayat yang tidak pernah kita klaim tidak memulai cooldown
+                        ClaimBus.giveawaySuccess();
+                        if (cooldownMs > 0) log("klaim giveaway BERHASIL: klaim giveaway ditahan " + (cooldownMs / 60000) + " menit, airdrop tetap aktif");
+                    }
                     continue;
                 }
                 if (r.gsIsMine.getBoolean(gs)) { finish(e, false, "giveaway milik sendiri, dilewati"); continue; }
@@ -193,6 +201,10 @@ final class Claimer {
                 if (r.gsSlots.getInt(gs) <= 0) { finish(e, true, "slot habis"); continue; }
             } else if (e.attempts >= 1 && t - e.firstSeen < Pins.BLIND_PATIENCE_MS) {
                 continue;                                    // 1 percobaan sudah keluar tanpa status; tunggu status dimuat sebelum lanjut
+            }
+            if (cooling) {
+                logOnce("cool:" + e.id, "giveawayId=" + e.id + ": ditahan, cooldown giveaway aktif (sisa " + (ClaimBus.giveawayRemainingMs(el, cooldownMs) / 1000) + " dtk); dicoba lagi bila cooldown habis sebelum jendela tertutup");
+                continue;
             }
             if (e.attempts >= Pins.MAX_ATTEMPTS) { finish(e, true, "batas " + Pins.MAX_ATTEMPTS + " percobaan tercapai"); continue; }
             if (t - e.lastLaunch < Pins.SPAM_GAP_MS) continue;
@@ -212,6 +224,7 @@ final class Claimer {
     /** Ada giveaway yang belum selesai (menunggu timer atau sedang diklaim); dipakai pengemudi scroll untuk berhenti sementara. */
     boolean busy() {
         if (disabled) return false;
+        if (ClaimBus.giveawayCooling(SystemClock.elapsedRealtime(), Settings.cooldownMs())) return false;   // sedang ditahan, tidak ada yang perlu ditunggu
         long t = now();
         for (Entry e : entries.values()) {
             if (!e.done && t <= e.windowEnd) return true;      // sejak kartu terlihat (termasuk menunggu timer) sampai selesai/jendela habis

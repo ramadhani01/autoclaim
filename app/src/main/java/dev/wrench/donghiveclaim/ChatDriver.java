@@ -154,7 +154,7 @@ final class ChatDriver {
 
         if (lastEnabled == null || lastEnabled != enabled) log("auto scroll " + (enabled ? "MENYALA" : "MATI") + " (menu modul)");
         if (lastCooldown == null || lastCooldown != cooldown) {
-            if (cooldown || lastCooldown != null) log(cooldown ? "cooldown dimulai setelah klaim berhasil: scroll jalan terus, pengklaim tetap aktif" : "cooldown selesai");
+            if (cooldown || lastCooldown != null) log(cooldown ? "cooldown dimulai setelah klaim berhasil: scroll jalan terus tanpa jeda (klaim giveaway ditahan, airdrop tetap aktif)" : "cooldown selesai");
         }
         if (lastPaused == null || lastPaused != paused) {
             if (paused || lastPaused != null) log(paused ? "scroll DIJEDA: ada klaim yang sedang berjalan" : "scroll dilanjutkan");
