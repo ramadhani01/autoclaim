@@ -80,10 +80,10 @@ final class Pins {
     // penyetelan airdrop (BELUM DIKALIBRASI; nilai awal tebakan)
     static final long AIRDROP_POLL_MS = 10;      // jaring pengaman saat menunggu status kartu berubah (pemicu utamanya onCard)
     static final long AIRDROP_IDLE_MS = 250;     // tidur terpanjang worker; sisa waktu dihitung tepat oleh AirdropLogic.nextDelayMs
-    static final long AIRDROP_LEAD_MS = 150;     // mulai mencoba sekian ms SEBELUM opensAt (jam aplikasi k5a.a() = jam lokal + selisih server)
-    static final int AIRDROP_EARLY_MAX = 2;      // maksimal percobaan sebelum opensAt tercapai (tiap gagal = snackbar "Airdrop belum dibuka")
+    static final long AIRDROP_LEAD_MS = 3000;    // sama seperti giveaway (LEAD_MS): mulai klik 3 dtk SEBELUM opensAt (jam aplikasi k5a.a() = jam lokal + selisih server); menutup selisih jam. Belum dikalibrasi
+    static final int AIRDROP_EARLY_MAX = 70;     // maksimal klik sebelum opensAt tercapai (3000 ms / AIRDROP_GAP_MS = 60, plus cadangan); tiap klik terlalu awal bisa memunculkan snackbar "Airdrop belum dibuka"
     static final long AIRDROP_GAP_MS = 50;       // jeda minimum antar klik (sebelumnya 120); sekitar 3 frame 60 Hz supaya status "sedang klaim" sempat tampil
-    static final int AIRDROP_MAX_ATTEMPTS = 200; // batas keras klik per airdrop (sebelumnya 100; dinaikkan agar jendela waktunya tetap sekitar 10 dtk)
+    static final int AIRDROP_MAX_ATTEMPTS = 360; // batas keras klik per airdrop; sama dengan MAX_ATTEMPTS giveaway (sekitar 18 dtk pada jeda 50 ms)
     static final long AIRDROP_FORGET_MS = 30 * 60 * 1000L;
 
     // penyetelan (bukan data game)

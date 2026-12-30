@@ -91,3 +91,8 @@ Log airdrop (semua berawalan `[DonghiveClaim] airdrop:`):
 - Modul mengaitkan konstruktor `hb7` (pin `SERVER_ERROR`). Bila pesannya memuat "giveaway" dan "ikut lagi", klaim giveaway ditahan: sebesar `retryAfterSeconds` bila server mengirimnya, selain itu (N-1) satuan dari pesan; setelah itu dicoba tiap `SERVER_PROBE_MS` (5 dtk, belum dikalibrasi) sampai berhasil. Jendela dan batas percobaan giveaway yang menunggu diperpanjang supaya tidak habis duluan. Tiap percobaan yang ditolak memunculkan satu snackbar aplikasi.
 - Belum diketahui: `errorCode` cooldown dari server, satuan selain "menit", dan apakah `retryAfterSeconds` terisi. Log `[DonghiveClaim] server menolak (cooldown): ...` memperlihatkan nilai aslinya.
 - `python3 tools/verify_cooldown_pins.py base.apk` memeriksa pin `hb7`.
+
+## Airdrop: klik mulai 3 detik sebelum buka (seperti giveaway)
+- `AIRDROP_LEAD_MS` 150 -> 3000, `AIRDROP_EARLY_MAX` 2 -> 70, `AIRDROP_MAX_ATTEMPTS` 200 -> 360. Klik pertama keluar 3 dtk sebelum `opensAt` menurut jam aplikasi, lalu tiap `AIRDROP_GAP_MS` (50 ms) sampai klaim masuk, hasil keluar, aplikasi menulis alasan penolakan, atau airdrop tutup.
+- Alasan: log menunjukkan hasil airdrop keluar 237 ms SEBELUM `opensAt` menurut jam aplikasi (selisih jam aplikasi-lokal -1471 ms), dan modul berhenti dengan nol klik. Lead 3 dtk menutup selisih jam itu.
+- Belum terbukti: apakah server menerima klik yang datang sebelum waktunya (bisa muncul snackbar "Airdrop belum dibuka" berulang), dan apakah 3 dtk cukup.
