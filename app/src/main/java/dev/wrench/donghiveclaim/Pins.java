@@ -80,11 +80,31 @@ final class Pins {
     // penyetelan airdrop (BELUM DIKALIBRASI; nilai awal tebakan)
     static final long AIRDROP_POLL_MS = 10;      // jaring pengaman saat menunggu status kartu berubah (pemicu utamanya onCard)
     static final long AIRDROP_IDLE_MS = 250;     // tidur terpanjang worker; sisa waktu dihitung tepat oleh AirdropLogic.nextDelayMs
-    static final long AIRDROP_LEAD_MS = 2000;    // mulai spam 2 dtk SEBELUM opensAt (jam aplikasi k5a.a() = jam lokal + selisih server), seperti giveaway (LEAD_MS 3000) tapi 2 dtk. Belum dikalibrasi; selisih jam aplikasi-server belum diukur (log "balasan server" akan memberi datanya)
-    static final int AIRDROP_EARLY_MAX = 360;    // sama dengan giveaway: klik sebelum opensAt tidak dibatasi tersendiri, hanya oleh AIRDROP_MAX_ATTEMPTS (tiap klik menunggu klik sebelumnya selesai, jadi di praktik lebih sedikit dari 2000/50)
-    static final long AIRDROP_PRE_GAP_MS = 50;   // jeda antar klik SEBELUM opensAt = sama dengan sesudah buka dan sama dengan SPAM_GAP_MS giveaway. Log lama: klik pra-buka rapat (3 dtk) memicu layar "Terlalu Banyak Permintaan" dan snackbar "Airdrop belum dibuka"; belum diketahui apakah 2 dtk aman
-    static final long AIRDROP_GAP_MS = 50;       // jeda minimum antar klik (sebelumnya 120); sekitar 3 frame 60 Hz supaya status "sedang klaim" sempat tampil
-    static final int AIRDROP_MAX_ATTEMPTS = 360; // batas keras klik per airdrop; sama dengan MAX_ATTEMPTS giveaway (sekitar 18 dtk pada jeda 50 ms)
+    // Pacing airdrop (BELUM DIKALIBRASI). Dasar pemikiran, dari log pengguna yang tercatat di README:
+    //  - klik sebelum opensAt pasti ditolak server ("Airdrop belum dibuka") dan spam rapat memicu HTTP 429 -> layar "Terlalu Banyak Permintaan" (xa5.a).
+    //  - 10 klik dalam sekitar 2,1 dtk pun masih memicu 429; hasil airdrop keluar sekitar 100 ms setelah opensAt. Jadi balapan ditentukan
+    //    oleh KEDATANGAN klik pertama di sekitar opensAt, bukan oleh jumlah klik. Sedikit klik, tepat waktu, lalu menjauh.
+    //  - selisih jam aplikasi-server dari dua log berkisar sekitar 100-240 ms; waktu bolak-balik permintaan 80-415 ms.
+    static final long AIRDROP_LEAD_MS = 150;     // satu klik pra-buka 150 ms sebelum opensAt (jam aplikasi k5a.a()). Bila jam aplikasi sedikit terlambat, klik ini justru yang masuk tepat waktu.
+    static final int AIRDROP_EARLY_MAX = 1;      // hanya SATU klik pra-buka; klik pra-buka yang masih berjalan menahan klik berikutnya (aplikasi tidak meluncurkan klaim kedua selama id masih berjalan)
+    static final long AIRDROP_PRE_GAP_MS = 150;  // cadangan bila AIRDROP_GAP_SCHEDULE_MS kosong
+    static final long AIRDROP_GAP_MS = 250;      // cadangan bila AIRDROP_GAP_SCHEDULE_MS kosong
+    /** Jeda sesudah klik ke-1, ke-2, ...; angka terakhir berlaku seterusnya. Dengan lead 150: klik di -150, 0, +250, +750, +1750 ms. */
+    static final long[] AIRDROP_GAP_SCHEDULE_MS = {150, 250, 500, 1000};
+    static final int AIRDROP_MAX_ATTEMPTS = 5;   // batas keras klik per airdrop (sebelumnya 360)
+
+    // Penolakan laju dari server (HTTP 429). Aplikasi (xa5.a) menampilkan layar "Terlalu Banyak Permintaan" untuk setiap 429
+    // yang error_code-nya BUKAN berawalan "GIVEAWAY_" atau "SPEED_TEST_"; 429 dari endpoint airdrop jatuh ke kasus itu bila tidak membawa kode tsb (belum terlihat langsung).
+    static final long AIRDROP_BACKOFF_BASE_MS = 5000;   // tahan klik setelah 429 pertama bila server tidak memberi Retry-After; berlipat dua tiap 429 berikutnya. BELUM DIKALIBRASI
+    static final long AIRDROP_BACKOFF_MAX_MS = 30_000;
+    static final int AIRDROP_RATE_HITS_MAX = 3;         // sesudah sekian penolakan laju, airdrop itu ditinggalkan
+    static final long AIRDROP_RATE_DEDUP_MS = 1500;     // dua sinyal 429 (layar + galat) dalam jarak ini dihitung satu penolakan
+
+    // Layar penolakan laju: Lmx (turunan Ltx) dikirim lewat Lvv4.b(Ltx) lalu dirender aplikasi. Dicek verify_ratelimit_pins.py terhadap base.apk.
+    static final String DIALOG_BUS = "vv4";
+    static final String DIALOG_BUS_METHOD = "b";
+    static final String DIALOG_BASE = "tx";
+    static final String RATE_LIMIT_DIALOG = "mx";
     static final long AIRDROP_FORGET_MS = 30 * 60 * 1000L;
 
     // penyetelan (bukan data game)

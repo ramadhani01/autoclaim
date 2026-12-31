@@ -92,16 +92,16 @@ Log airdrop (semua berawalan `[DonghiveClaim] airdrop:`):
 - Belum diketahui: `errorCode` cooldown dari server, satuan selain "menit", dan apakah `retryAfterSeconds` terisi. Log `[DonghiveClaim] server menolak (cooldown): ...` memperlihatkan nilai aslinya.
 - `python3 tools/verify_cooldown_pins.py base.apk` memeriksa pin `hb7`.
 
-## Airdrop: klik mulai 3 detik sebelum buka (seperti giveaway)
+## Airdrop: klik mulai 3 detik sebelum buka (seperti giveaway) [DIGANTI oleh "Airdrop: pacing hemat + penahan 429" di bawah]
 - `AIRDROP_LEAD_MS` 150 -> 3000, `AIRDROP_EARLY_MAX` 2 -> 70, `AIRDROP_MAX_ATTEMPTS` 200 -> 360. Klik pertama keluar 3 dtk sebelum `opensAt` menurut jam aplikasi, lalu tiap `AIRDROP_GAP_MS` (50 ms) sampai klaim masuk, hasil keluar, aplikasi menulis alasan penolakan, atau airdrop tutup.
 - Alasan: log menunjukkan hasil airdrop keluar 237 ms SEBELUM `opensAt` menurut jam aplikasi (selisih jam aplikasi-lokal -1471 ms), dan modul berhenti dengan nol klik. Lead 3 dtk menutup selisih jam itu.
 - Belum terbukti: apakah server menerima klik yang datang sebelum waktunya (bisa muncul snackbar "Airdrop belum dibuka" berulang), dan apakah 3 dtk cukup.
 
-## Airdrop dua tahap (menggantikan catatan 3 detik di atas)
+## Airdrop dua tahap (menggantikan catatan 3 detik di atas) [DIGANTI oleh "Airdrop: pacing hemat + penahan 429" di bawah]
 - Log airdrop sebelumnya: klik rapat 3 dtk sebelum buka memicu layar "Terlalu Banyak Permintaan" dan snackbar "Airdrop belum dibuka" (klik pra-buka pasti ditolak server). Klik ke-40 jatuh 462 ms setelah `opensAt`; tiap permintaan butuh sekitar 105-415 ms.
 - Sekarang: `AIRDROP_LEAD_MS` 2000, klik pra-buka tiap `AIRDROP_PRE_GAP_MS` 250 ms (maks `AIRDROP_EARLY_MAX` 10), lalu sejak `opensAt` tiap `AIRDROP_GAP_MS` 50 ms. Semua belum dikalibrasi; belum diketahui ambang batas laju server.
 
-## Airdrop: klik pra-buka dikurangi + log balasan server (menggantikan catatan dua tahap)
+## Airdrop: klik pra-buka dikurangi + log balasan server (menggantikan catatan dua tahap) [DIGANTI oleh "Airdrop: pacing hemat + penahan 429" di bawah]
 - Log 05:35: hanya 10 klik dalam sekitar 2,1 dtk (klik pertama di -2000 ms, tiap 250 ms; klik ke-10 di +83 ms), tapi layar "Terlalu Banyak Permintaan" tetap muncul, dan hasil airdrop keluar sekitar 100 ms setelah `opensAt` dengan 2 pemenang. Waktu bolak-balik permintaan sekitar 80-170 ms (`sedang klaim berakhir`).
 - Sekarang: `AIRDROP_LEAD_MS` 800, `AIRDROP_PRE_GAP_MS` 400, `AIRDROP_EARLY_MAX` 3, lalu `AIRDROP_GAP_MS` 50 sejak `opensAt`. Semua belum dikalibrasi.
 - Baru: setiap galat server (`hb7`) yang datang < 10 dtk setelah klik airdrop dicatat: `balasan server airdropId=... (X ms dari opensAt, ...): pesan=... code=... retryAfterSeconds=... errorCode=...` (maks 60 per airdrop), dan sekali per airdrop `balasan PERTAMA yang bukan 'belum dibuka' datang X ms dari opensAt`. Angka itu bahan mengukur selisih jam aplikasi-server dan melihat apa yang memicu "Terlalu Banyak Permintaan". Tidak mengubah perilaku klik.
@@ -112,7 +112,24 @@ Log airdrop (semua berawalan `[DonghiveClaim] airdrop:`):
 - Log: `[DonghiveClaim] airdrop: auto klaim airdrop MENYALA` / `MATI`.
 - Belum dicoba di HP; kode ini belum dikompilasi di sini (hanya `sh tools/check_logic.sh` untuk logika murni yang lolos).
 
-## Airdrop: spam seperti giveaway, mulai 2 detik sebelum buka (menggantikan catatan klik pra-buka dikurangi)
+## Airdrop: spam seperti giveaway, mulai 2 detik sebelum buka (menggantikan catatan klik pra-buka dikurangi) [DIGANTI oleh "Airdrop: pacing hemat + penahan 429" di bawah]
 - `AIRDROP_LEAD_MS` 800 -> 2000, `AIRDROP_PRE_GAP_MS` 400 -> 50, `AIRDROP_EARLY_MAX` 3 -> 360 (tidak lagi membatasi; hanya `AIRDROP_MAX_ATTEMPTS` 360). Pola sekarang sama dengan giveaway (spam tiap 50 ms, tiap klik menunggu klik sebelumnya selesai), hanya mulainya 2 dtk sebelum `opensAt` (giveaway 3 dtk).
 - Belum terbukti: log lama menunjukkan klik pra-buka yang rapat memicu layar "Terlalu Banyak Permintaan" dan snackbar "Airdrop belum dibuka" (airdrop tidak punya penahan cooldown server seperti giveaway). Kalau muncul lagi, naikkan `AIRDROP_PRE_GAP_MS` atau turunkan `AIRDROP_LEAD_MS`.
 
+## Airdrop: pacing hemat + penahan 429 (menggantikan semua catatan pacing airdrop di atas)
+**Penyebab layar "Terlalu Banyak Permintaan"** (dibongkar dari base.apk 6.0, sha256 114992cd...; `python3 tools/verify_ratelimit_pins.py base.apk`):
+- Interceptor HTTP aplikasi `xa5.a` menampilkan layar itu (`mx`, dikirim lewat `vv4.b`) untuk setiap balasan HTTP 429 yang `error_code`-nya BUKAN berawalan `GIVEAWAY_` atau `SPEED_TEST_`. Jalur `api/v1/chat/global/airdrop/{id}/claim` tidak ada di daftar pengecualian aplikasi (`xa5.c`, `xa5.e`). Aplikasi juga membaca header `CF-RAY`; Ray ID di tangkapan layar (berakhiran `-SIN`) berbentuk Cloudflare, jadi penolakan laju kemungkinan berasal dari Cloudflare/server di depan aplikasi (kesimpulan dari bentuk ID, belum diverifikasi lalu lintasnya).
+- Jadi spam klik airdrop (sampai 360 klik tiap 50 ms) yang memicu 429, bukan bug di jalur klaim.
+
+**Perubahan**
+1. Pacing (`Pins.java`, semua BELUM DIKALIBRASI): satu klik pra-buka 150 ms sebelum `opensAt`, lalu jadwal jeda 150/250/500/1000 ms, maksimal 5 klik per airdrop (klik di -150, 0, +250, +750, +1750 ms bila balasan instan). Alasan dari log yang kamu catat: klik pra-buka pasti ditolak ("belum dibuka"), 10 klik dalam ~2,1 dtk pun masih memicu 429, dan hasil airdrop keluar ~100 ms setelah `opensAt`, jadi yang menentukan adalah kedatangan klik pertama di sekitar buka, bukan jumlah klik.
+2. Penahan 429 (`AirdropLogic.decide` dengan `holdUntilMs`/`rateHits`): begitu server menolak karena laju, klik ditahan `Retry-After` (bila `hb7.retryAfterSeconds` terisi) atau 5 dtk x 2^(n-1), maksimal 30 dtk; setelah 3 penolakan airdrop itu ditinggalkan (log `server menolak karena laju ... ditinggalkan`).
+3. Penjaga layar (`AirdropClaimer.install`): bila layar `mx` muncul dalam 10 dtk sesudah klik airdrop kita, ia tidak dirender (hook `vv4.b`) dan dihitung sebagai penolakan laju. 429 dari sebab lain dibiarkan menampilkan layarnya. Bila pin `vv4`/`mx` tidak cocok, penjaga tidak dipasang dan dicatat; airdrop dan penahan lewat galat `hb7` tetap jalan.
+
+**Belum terbukti (perlu dicoba di HP)**
+- Ambang batas laju server tidak diketahui; 150/250/500/1000 ms, maks 5 klik, dan 5 dtk dasar penahan adalah tebakan beralasan, bukan hasil ukur. Bila 429 masih muncul, kecilkan `AIRDROP_MAX_ATTEMPTS` atau perbesar `AIRDROP_GAP_SCHEDULE_MS`.
+- Mengurangi klik TIDAK menjamin menang: airdrop dibagi cepat (log: ~100 ms setelah buka, 2 pemenang). Setelah 429, airdrop itu kemungkinan besar sudah habis; penahan hanya mencegah layar terkunci dan eskalasi.
+- Belum diketahui apakah `hb7.code` memang kode HTTP dan apakah 429 airdrop membawa `Retry-After`; log `balasan server ... code=... retryAfterSeconds=...` memperlihatkannya. Sinyal layar `mx` tidak membawa `Retry-After`.
+- Hook `vv4.b` belum pernah dijalankan di perangkat. Dicek statis: ada, instance, `(Ltx;)V`.
+- Gradle belum dijalankan; semua kelas selain `SettingsActivity` dikompilasi dengan javac terhadap stub android/xposed buatan sendiri, dan `sh tools/check_logic.sh` lolos (109 pemeriksaan airdrop).
+- Log baru: `penjaga layar penolakan laju terpasang`, `server menolak karena laju via ... (penolakan ke-N, retryAfterSeconds=...), klik ditahan N ms`, `layar 'Terlalu Banyak Permintaan' ditahan`, `layar penolakan laju muncul tanpa klik airdrop baru-baru ini; dibiarkan tampil`.

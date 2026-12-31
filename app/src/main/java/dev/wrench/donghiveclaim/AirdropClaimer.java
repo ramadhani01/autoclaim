@@ -37,6 +37,9 @@ final class AirdropClaimer {
         volatile boolean pendingAnnounce;        // kartu baru yang datang saat saklar airdrop MATI; diumumkan begitu saklar menyala
         volatile int attempts;                   // ditulis worker, dibaca onCard
         volatile long lastLaunch;
+        volatile long holdUntil = AirdropLogic.NO_TIME;   // klik ditahan sampai waktu ini setelah server menolak karena laju (HTTP 429)
+        volatile int rateHits;                   // jumlah penolakan laju (setelah dedup)
+        volatile long lastRateNote;              // kapan penolakan laju terakhir dicatat (jam aplikasi)
         volatile long lastTick;                  // putaran tick sebelumnya yang menyentuh entri ini (diagnosis)
         volatile long prevTick;
         final AtomicInteger replyLogs = new AtomicInteger();   // jumlah balasan server yang sudah dicatat (dibatasi MAX_REPLY_LOGS)
@@ -46,7 +49,9 @@ final class AirdropClaimer {
 
     private final AirdropResolved r;
     private final AirdropLogic.Tuning tuning = new AirdropLogic.Tuning(
-            Pins.AIRDROP_LEAD_MS, Pins.AIRDROP_EARLY_MAX, Pins.AIRDROP_MAX_ATTEMPTS, Pins.AIRDROP_GAP_MS, Pins.AIRDROP_PRE_GAP_MS);
+            Pins.AIRDROP_LEAD_MS, Pins.AIRDROP_EARLY_MAX, Pins.AIRDROP_MAX_ATTEMPTS, Pins.AIRDROP_GAP_MS, Pins.AIRDROP_PRE_GAP_MS)
+            .withGapSchedule(Pins.AIRDROP_GAP_SCHEDULE_MS)
+            .withRateLimit(Pins.AIRDROP_BACKOFF_BASE_MS, Pins.AIRDROP_BACKOFF_MAX_MS, Pins.AIRDROP_RATE_HITS_MAX);
     private final ConcurrentHashMap<String, Entry> entries = new ConcurrentHashMap<String, Entry>();
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile Handler worker;
@@ -87,24 +92,82 @@ final class AirdropClaimer {
                 }
             }
         });
+        // Penjaga layar "Terlalu Banyak Permintaan": layar itu adalah Lmx yang dikirim lewat vv4.b(tx). Bila ia muncul tak lama setelah
+        // klik airdrop kita, layar ditahan (tidak dirender) dan klik ditahan sesuai back-off. 429 dari sebab lain dibiarkan.
+        if (r.dialogBus != null) {
+            XposedBridge.hookMethod(r.dialogBus, new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam param) {
+                    try {
+                        Object[] a = param.args;
+                        if (a == null || a.length != 1 || a[0] == null || !r.dialogCls.isInstance(a[0])) return;
+                        Entry e = recentClicked(now());
+                        if (e == null) {
+                            logOnce("dialog-foreign", "layar penolakan laju muncul tanpa klik airdrop baru-baru ini; dibiarkan tampil");
+                            return;
+                        }
+                        noteRateLimit(e, null, "layar 'Terlalu Banyak Permintaan'");
+                        param.setResult(null);
+                        logOnce("dialog-held:" + e.id + ":" + e.rateHits, "layar 'Terlalu Banyak Permintaan' ditahan airdropId=" + e.id);
+                    } catch (Throwable t) {
+                        logOnce("guard-err:" + t, "penjaga layar galat: " + t);
+                    }
+                }
+            });
+            log("penjaga layar penolakan laju terpasang (" + Pins.DIALOG_BUS + "." + Pins.DIALOG_BUS_METHOD + ")");
+        } else {
+            log("penjaga layar penolakan laju TIDAK terpasang (" + r.guardError + "); layar 429 tetap bisa muncul, back-off lewat galat server tetap jalan");
+        }
         log("terpasang untuk " + Pins.PACKAGE + " " + Pins.VERSION_NAME);
     }
 
-    private void onServerReply(Object code, Object retryAfter, Object message, Object errorCode) {
-        long t = now();
+    /** Entri dengan klik terakhir paling baru, bila klik itu belum REPLY_WINDOW_MS lalu; selain itu null. */
+    private Entry recentClicked(long t) {
         Entry best = null;
         for (Entry e : entries.values()) {
             if (e.attempts > 0 && t - e.lastLaunch < REPLY_WINDOW_MS && (best == null || e.lastLaunch > best.lastLaunch)) best = e;
         }
-        if (best == null || best.replyLogs.get() >= MAX_REPLY_LOGS) return;
+        return best;
+    }
+
+    /**
+     * Server menolak karena laju. Dua sinyal bisa datang untuk satu penolakan (layar dan galat hb7); yang kedua dalam
+     * AIRDROP_RATE_DEDUP_MS tidak dihitung lagi, hanya boleh memperpanjang penahan bila membawa Retry-After.
+     */
+    private void noteRateLimit(Entry e, Integer retryAfterSeconds, String via) {
+        long t = now();
+        long until;
+        int hits;
+        boolean counted;
+        synchronized (e) {
+            counted = e.lastRateNote == 0 || t - e.lastRateNote >= Pins.AIRDROP_RATE_DEDUP_MS;
+            if (counted) { e.rateHits++; e.lastRateNote = t; }
+            hits = e.rateHits;
+            until = t + AirdropLogic.rateBackoffMs(retryAfterSeconds, Math.max(1, hits), tuning);
+            if (e.holdUntil == AirdropLogic.NO_TIME || until > e.holdUntil) e.holdUntil = until;
+            until = e.holdUntil;
+        }
+        log("airdropId=" + e.id + ": server menolak karena laju via " + via + " (penolakan ke-" + hits + ", retryAfterSeconds=" + retryAfterSeconds
+                + "), klik ditahan " + Math.max(0, until - t) + " ms" + (counted ? "" : " [sinyal ganda, tidak dihitung ulang]"));
+        wake();
+    }
+
+    private void onServerReply(Object code, Object retryAfter, Object message, Object errorCode) {
+        long t = now();
+        Entry best = recentClicked(t);
+        if (best == null) return;
+        String msg = message instanceof String ? (String) message : String.valueOf(message);
+        // Penolakan laju: kode 429, atau teks bawaan aplikasi. Belum terlihat langsung mana yang dipakai server; log di bawah memperlihatkan nilainya.
+        boolean rateLimited = (code instanceof Integer && ((Integer) code) == 429)
+                || msg.toLowerCase(java.util.Locale.ROOT).contains("terlalu banyak permintaan");
+        if (rateLimited) noteRateLimit(best, retryAfter instanceof Integer ? (Integer) retryAfter : null, "galat server");
+        if (best.replyLogs.get() >= MAX_REPLY_LOGS) return;
         best.replyLogs.incrementAndGet();
         AirdropLogic.Snapshot s = best.snap;
         String rel = s == null || s.opensMs == AirdropLogic.NO_TIME ? "opensAt kosong" : (t - s.opensMs) + " ms dari opensAt";
-        String msg = message instanceof String ? (String) message : String.valueOf(message);
         log("balasan server airdropId=" + best.id + " (" + rel + ", klik terakhir ke-" + best.attempts + " " + (t - best.lastLaunch) + " ms lalu): pesan=\"" + msg
                 + "\" code=" + code + " retryAfterSeconds=" + retryAfter + " errorCode=" + errorCode);
         boolean notOpen = msg.toLowerCase(java.util.Locale.ROOT).contains("belum dibuka");
-        if (!notOpen && !best.notOpenEnded) {
+        if (!notOpen && !rateLimited && !best.notOpenEnded) {
             best.notOpenEnded = true;
             log("airdropId=" + best.id + ": balasan PERTAMA yang bukan 'belum dibuka' datang " + rel + " (bahan koreksi selisih jam)");
         }
@@ -243,7 +306,7 @@ final class AirdropClaimer {
             if (e.done) continue;
             e.prevTick = e.lastTick; e.lastTick = t;
             AirdropLogic.Snapshot s = e.snap;
-            AirdropLogic.Verdict v = AirdropLogic.decide(s, t, tuning, e.attempts, e.lastLaunch);
+            AirdropLogic.Verdict v = AirdropLogic.decide(s, t, tuning, e.attempts, e.lastLaunch, e.holdUntil, e.rateHits);
             if (e.pendingAnnounce && (v == AirdropLogic.Verdict.WAIT || v == AirdropLogic.Verdict.ATTEMPT)) announce(e, s, t);
             if (v == AirdropLogic.Verdict.ATTEMPT) {
                 Object cb = e.onClaim;
@@ -258,7 +321,7 @@ final class AirdropClaimer {
                 finish(e, v, s);
                 continue;
             }
-            next = Math.min(next, AirdropLogic.nextDelayMs(s, t, tuning, e.attempts, e.lastLaunch, Pins.AIRDROP_POLL_MS));
+            next = Math.min(next, AirdropLogic.nextDelayMs(s, t, tuning, e.attempts, e.lastLaunch, Pins.AIRDROP_POLL_MS, e.holdUntil, e.rateHits));
         }
         if (t - lastPrune > 5000) {
             lastPrune = t;
@@ -278,6 +341,7 @@ final class AirdropClaimer {
             case DONE_NO_CLOSE_TIME: why = "closesAt kosong/tak terbaca, aplikasi menganggap tutup"; break;
             case DONE_CLOSED: why = "airdrop sudah ditutup"; break;
             case DONE_ATTEMPTS: why = "batas " + Pins.AIRDROP_MAX_ATTEMPTS + " klik tercapai"; break;
+            case DONE_RATE_LIMITED: why = "server menolak karena laju " + e.rateHits + " kali, airdrop ini ditinggalkan"; break;
             default: why = String.valueOf(v);
         }
         log("airdropId=" + e.id + ": " + why + " (klik=" + e.attempts + ")");
