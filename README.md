@@ -133,3 +133,21 @@ Log airdrop (semua berawalan `[DonghiveClaim] airdrop:`):
 - Hook `vv4.b` belum pernah dijalankan di perangkat. Dicek statis: ada, instance, `(Ltx;)V`.
 - Gradle belum dijalankan; semua kelas selain `SettingsActivity` dikompilasi dengan javac terhadap stub android/xposed buatan sendiri, dan `sh tools/check_logic.sh` lolos (109 pemeriksaan airdrop).
 - Log baru: `penjaga layar penolakan laju terpasang`, `server menolak karena laju via ... (penolakan ke-N, retryAfterSeconds=...), klik ditahan N ms`, `layar 'Terlalu Banyak Permintaan' ditahan`, `layar penolakan laju muncul tanpa klik airdrop baru-baru ini; dibiarkan tampil`.
+
+## Auto deteksi tanpa kartu tampil: pemindai daftar pesan (airdrop dan giveaway)
+Sebelumnya modul hanya melihat kartu yang sedang dirender (composable), jadi kartu di luar layar tidak diklaim. Sekarang modul juga membaca **daftar pesan di state view model chat global** (`sv4`), jadi giveaway/airdrop yang masuk tetap terdeteksi walau layar tidak tepat di posisinya. Dibongkar dari base.apk 6.0 (sha256 114992cd...), dicek `python3 tools/verify_scan_pins.py base.apk`:
+- `sv4.p` (`pqa`) -> `getValue()` = state `ev4`; `ev4.a` = daftar pesan `List<i81>`.
+- Airdrop: `uv4.a(i81)` -> embed `h51` (lampiran `chat_airdrop`). Status yang sudah dimuat aplikasi: `ev4.S` (states), `T` (results), `U` (notes), `V` (id yang sedang diklaim). Klaim lewat `ci(14, sv4, h51)`, yaitu `ai4` yang sama dengan tombol kartu (membaca id, kembali bila id ada di `ev4.V`, selain itu meluncurkan klaim bawaan).
+- Giveaway: `uv4.d(i81)` -> item `uo4` (lampiran `giveaway`); status di `ev4.I`. Klaim memakai jalur lama (`Claimer.launch`), yang memang tidak butuh kartu.
+- Aplikasi sendiri memuat status SETIAP id di daftar pesan tanpa menunggu kartu dirender (`g11.g` mengumpulkan id lewat `uv4.a`/`uv4.d`, `kv4.g` memuat id yang belum ada di `ev4.S` lewat `gv4` mode 4). Jadi data status sudah ada untuk kartu yang tidak tampil.
+- Pemindaian tiap 500 ms (`AIRDROP_SCAN_MS`, `GIVEAWAY_SCAN_MS`), maks 1000 pesan per putaran (kedua ujung daftar bila lebih), hasil ekstraksi di-cache per pesan.
+- Giveaway hanya didaftarkan bila statusnya SUDAH dimuat dan masih bisa diklaim (terbuka, slot > 0, bukan punya sendiri, belum kamu klaim); riwayat lama diabaikan, tidak ada klaim buta. Entri yang sudah ada selalu diperbarui statusnya.
+- Log baru: `pemindai daftar pesan terpasang`, `view model chat global dibuat`, `pemindai daftar pesan aktif: N pesan`, `dijadwalkan airdropId=... [dari daftar pesan]`, `giveawayId=... terdeteksi dari daftar pesan`. Bila pin tidak cocok: `pemindai ... TIDAK terpasang (alasan)` dan modul kembali ke deteksi lewat kartu.
+
+**Belum terbukti (perlu dicoba di HP)**
+- Perilaku saat jalan: apakah `ev4.a` terisi pesan baru dan status ikut dimuat saat layar chat tidak di posisi kartu, dan apakah klaim lewat `ci(14, ...)` benar-benar jalan tanpa kartu (secara statis jalurnya tidak memakai UI).
+- Pemindai butuh view model chat global (`sv4`) masih hidup. Dugaan: hidup selama kamu masih di layar Chat Global (boleh scroll ke atas); bila keluar dari layar chat, view model bisa hilang dan tidak ada yang mendeteksi. Layar harus menyala dan aplikasi di foreground; jalur websocket di background belum diperiksa.
+- Giveaway di layar komentar/episode (`or1`) TIDAK dipindai; hanya chat global (`sv4`). Itu butuh pin lain.
+- Pengemudi auto scroll masih berhenti sementara saat ada airdrop/giveaway menunggu (aturan lama agar kartu tetap dirender). Dengan pemindai itu tidak lagi perlu, tapi belum diubah.
+- Diuji hanya dengan kelas palsu berbentuk sama (`javac` + harness 27 pemeriksaan), bukan dengan aplikasi asli.
+

@@ -27,6 +27,16 @@ final class Resolved {
     final Field gsId, gsOpen, gsSlots, gsClaimedByMe, gsIsMine;
     final Screen[] screens;
     Class<?> serverError;                // hb7; diisi resolve()
+    /** Pemindai daftar pesan untuk giveaway (opsional): null bila pin tidak cocok; giveaway tetap jalan lewat kartu yang dirender. */
+    Scan scan;
+    String scanError;
+
+    static final class Scan {
+        final Screen screen;
+        final Field messages;
+        final Method extract;
+        Scan(Screen screen, Field messages, Method extract) { this.screen = screen; this.messages = messages; this.extract = extract; }
+    }
 
     private Resolved(Class<?> viewModel, Class<?> gs, Method scopeOf, Method launch, Method getValue,
                      Field id, Field open, Field slots, Field byMe, Field mine, Screen[] screens,
@@ -104,6 +114,23 @@ final class Resolved {
                 item, typed(item, Pins.ITEM_ID, long.class), typed(item, Pins.ITEM_CLAIM_OPENS_AT, String.class),
                 composable, clock);
         res.serverError = err;
+        try {
+            Screen target = null;
+            for (Screen sc : screens) if (Pins.GIVEAWAY_SCAN_SCREEN.equals(sc.label)) target = sc;
+            if (target == null) throw new IllegalStateException("layar " + Pins.GIVEAWAY_SCAN_SCREEN + " tidak ada");
+            Class<?> stateCls = cl.loadClass(Pins.SCREENS[java.util.Arrays.asList(screens).indexOf(target)].state);
+            Field messages = stateCls.getDeclaredField(Pins.GS_MESSAGES);
+            if (!java.util.List.class.isAssignableFrom(messages.getType())) throw new IllegalStateException(stateCls.getName() + "." + Pins.GS_MESSAGES + " bukan List");
+            messages.setAccessible(true);
+            Class<?> message = cl.loadClass(Pins.MESSAGE);
+            Method extract = cl.loadClass(Pins.GIVEAWAY_EXTRACTOR).getDeclaredMethod(Pins.GIVEAWAY_EXTRACTOR_METHOD, message);
+            if (!java.lang.reflect.Modifier.isStatic(extract.getModifiers()) || extract.getReturnType() != item)
+                throw new IllegalStateException(Pins.GIVEAWAY_EXTRACTOR + "." + Pins.GIVEAWAY_EXTRACTOR_METHOD + " bukan static " + Pins.ITEM);
+            extract.setAccessible(true);
+            res.scan = new Scan(target, messages, extract);
+        } catch (Throwable t) {
+            res.scanError = String.valueOf(t);
+        }
         return res;
     }
 }

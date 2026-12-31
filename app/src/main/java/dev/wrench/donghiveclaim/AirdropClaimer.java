@@ -40,6 +40,7 @@ final class AirdropClaimer {
         volatile long holdUntil = AirdropLogic.NO_TIME;   // klik ditahan sampai waktu ini setelah server menolak karena laju (HTTP 429)
         volatile int rateHits;                   // jumlah penolakan laju (setelah dedup)
         volatile long lastRateNote;              // kapan penolakan laju terakhir dicatat (jam aplikasi)
+        volatile boolean viaScan;                // pertama kali terlihat dari pemindai daftar pesan (bukan dari kartu yang dirender)
         volatile long lastTick;                  // putaran tick sebelumnya yang menyentuh entri ini (diagnosis)
         volatile long prevTick;
         final AtomicInteger replyLogs = new AtomicInteger();   // jumlah balasan server yang sudah dicatat (dibatasi MAX_REPLY_LOGS)
@@ -61,6 +62,11 @@ final class AirdropClaimer {
     private volatile boolean disabled;
     private volatile int enabledState = -1;                  // -1 belum diketahui, 0 saklar mati, 1 saklar nyala (hanya untuk log perubahan)
     private final java.util.Set<String> logged = ConcurrentHashMap.newKeySet();
+    private static final Object NO_EMBED = new Object();
+    private volatile java.lang.ref.WeakReference<Object> vmRef;                 // view model chat global (sv4) terakhir yang dibuat
+    private long lastScan;
+    private boolean scanReported;
+    private java.util.IdentityHashMap<Object, Object> scanCache = new java.util.IdentityHashMap<Object, Object>();   // pesan -> embed/NO_EMBED; hanya dipakai worker
 
     AirdropClaimer(AirdropResolved r) { this.r = r; }
 
@@ -73,7 +79,7 @@ final class AirdropClaimer {
                 try {
                     Object[] a = param.args;
                     if (a == null || a.length < 6 || a[0] == null || !r.embedCls.isInstance(a[0])) return;
-                    onCard(a[0], a[1], a[2], a[3], a[4], a[5]);
+                    onCard(a[0], a[1], a[2], a[3], a[4], a[5], false);
                 } catch (Throwable t) {
                     logOnce("card:" + t, "onCard error: " + t);
                 }
@@ -117,7 +123,78 @@ final class AirdropClaimer {
         } else {
             log("penjaga layar penolakan laju TIDAK terpasang (" + r.guardError + "); layar 429 tetap bisa muncul, back-off lewat galat server tetap jalan");
         }
+        // Pemindai: airdrop dibaca dari daftar pesan di state view model chat global, jadi kartu tidak perlu tampil di layar.
+        if (r.scan != null) {
+            XposedBridge.hookAllConstructors(r.scan.vmCls, new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    try {
+                        vmRef = new java.lang.ref.WeakReference<Object>(param.thisObject);
+                        log("view model chat global dibuat; pemindai daftar pesan menunggu pesan pertama");
+                        startOnce();
+                        wake();
+                    } catch (Throwable t) {
+                        logOnce("vm-hook:" + t, "hook view model chat galat: " + t);
+                    }
+                }
+            });
+            log("pemindai daftar pesan terpasang (tanpa perlu kartu tampil), jeda " + Pins.AIRDROP_SCAN_MS + " ms");
+        } else {
+            log("pemindai daftar pesan TIDAK terpasang (" + r.scanError + "); airdrop hanya terdeteksi dari kartu yang tampil");
+        }
         log("terpasang untuk " + Pins.PACKAGE + " " + Pins.VERSION_NAME);
+    }
+
+    /**
+     * Satu pemindaian daftar pesan chat global: setiap pesan yang membawa embed airdrop (uv4.a) diberikan ke onCard dengan data status
+     * yang SUDAH dimuat aplikasi sendiri (ev4.S/T/U/V), plus callback klik ci(14, sv4, embed) buatan kita. Dipanggil dari worker.
+     */
+    void scanOnce() {
+        AirdropResolved.Scan sc = r.scan;
+        if (sc == null) return;
+        try {
+            java.lang.ref.WeakReference<Object> ref = vmRef;
+            Object vm = ref == null ? null : ref.get();
+            if (vm == null) return;
+            Object flow = sc.vmState.get(vm);
+            if (flow == null) return;
+            Object st = sc.flowGetValue.invoke(flow);
+            if (st == null || !sc.stateCls.isInstance(st)) return;
+            java.util.List<?> msgs = (java.util.List<?>) sc.messages.get(st);
+            java.util.Map<?, ?> states = (java.util.Map<?, ?>) sc.states.get(st);
+            java.util.Map<?, ?> results = (java.util.Map<?, ?>) sc.results.get(st);
+            java.util.Map<?, ?> notes = (java.util.Map<?, ?>) sc.notes.get(st);
+            java.util.Set<?> claiming = (java.util.Set<?>) sc.claiming.get(st);
+            if (msgs == null || states == null || results == null || notes == null || claiming == null) return;
+            int n = msgs.size();
+            if (!scanReported) {
+                scanReported = true;
+                log("pemindai daftar pesan aktif: " + n + " pesan di daftar");
+            }
+            java.util.IdentityHashMap<Object, Object> cache = new java.util.IdentityHashMap<Object, Object>();
+            int half = Pins.AIRDROP_SCAN_MAX / 2, idx = 0;
+            for (Object m : msgs) {
+                int i = idx++;
+                if (n > Pins.AIRDROP_SCAN_MAX && i >= half && i < n - half) continue;   // daftar panjang: hanya kedua ujungnya
+                if (m == null) continue;
+                Object emb = scanCache.get(m);
+                if (emb == null) {
+                    Object x = null;
+                    try { x = sc.extract.invoke(null, m); } catch (Throwable t) { logOnce("extract:" + t, "uv4.a galat pada satu pesan, dilewati: " + t); }
+                    emb = x == null ? NO_EMBED : x;
+                }
+                cache.put(m, emb);
+                if (emb == NO_EMBED) continue;
+                String id = (String) r.embedId.get(emb);
+                if (id == null || id.isEmpty()) continue;
+                Entry e = entries.get(id);
+                Object cb = e != null ? e.onClaim : null;
+                if (cb == null) cb = sc.click.newInstance(Pins.AIRDROP_CLICK_CASE, vm, emb);
+                onCard(emb, states.get(id), results.get(id), notes.get(id), claiming.contains(id), cb, true);
+            }
+            scanCache = cache;
+        } catch (Throwable t) {
+            logOnce("scan:" + t, "pemindaian daftar pesan galat: " + t);
+        }
     }
 
     /** Entri dengan klik terakhir paling baru, bila klik itu belum REPLY_WINDOW_MS lalu; selain itu null. */
@@ -177,7 +254,7 @@ final class AirdropClaimer {
         try { return (Long) r.clock.invoke(null); } catch (Throwable t) { return System.currentTimeMillis(); }
     }
 
-    private void onCard(Object embed, Object state, Object result, Object note, Object claiming, Object onClaim) throws Exception {
+    private void onCard(Object embed, Object state, Object result, Object note, Object claiming, Object onClaim, boolean fromScan) throws Exception {
         String id = (String) r.embedId.get(embed);
         if (id == null || id.isEmpty()) return;
         long opens = AirdropLogic.parseOffsetMs((String) r.embedOpensAt.get(embed));
@@ -201,6 +278,7 @@ final class AirdropClaimer {
             Entry prev = entries.putIfAbsent(id, created);
             e = prev != null ? prev : created;
             fresh = prev == null;
+            if (fresh) e.viaScan = fromScan;
         }
         AirdropLogic.Snapshot prev = e.snap;
         boolean newCb = e.onClaim == null && onClaim != null && r.clickCls.isInstance(onClaim);
@@ -236,7 +314,7 @@ final class AirdropClaimer {
         String id = e.id;
         long opens = s.opensMs;
         if (opens != AirdropLogic.NO_TIME && opens > t) {
-            log("dijadwalkan airdropId=" + id + ": dibuka " + ((opens - t) / 1000) + " dtk lagi, klik pertama " + Pins.AIRDROP_LEAD_MS + " ms sebelumnya"
+            log("dijadwalkan airdropId=" + id + " [" + (e.viaScan ? "dari daftar pesan" : "dari kartu tampil") + "]: dibuka " + ((opens - t) / 1000) + " dtk lagi, klik pertama " + Pins.AIRDROP_LEAD_MS + " ms sebelumnya"
                     + " (selisih jam aplikasi-lokal " + (t - System.currentTimeMillis()) + " ms, callback klik " + (e.onClaim != null ? "ada" : "BELUM ada") + ")");
         } else {
             log("airdropId=" + id + (opens == AirdropLogic.NO_TIME ? " tanpa jeda" : " sudah dibuka") + ", mulai mengklaim");
@@ -293,6 +371,11 @@ final class AirdropClaimer {
     private long tick() {
         checkVersionOnce();
         if (disabled) return Pins.AIRDROP_IDLE_MS;
+        long ts = now();
+        if (r.scan != null && vmRef != null && ts - lastScan >= Pins.AIRDROP_SCAN_MS) {   // dicatat juga saat saklar mati, seperti kartu
+            lastScan = ts;
+            scanOnce();
+        }
         boolean on = airdropOn();
         int state = on ? 1 : 0;
         if (state != enabledState) {
@@ -301,7 +384,7 @@ final class AirdropClaimer {
         }
         if (!on) return Pins.AIRDROP_IDLE_MS;                // tidak ada klik sama sekali selama saklar mati
         long t = now();
-        long next = Pins.AIRDROP_IDLE_MS;                    // batas tidur terpanjang; tidur panjang bisa molor bila HP sempat sleep
+        long next = Math.min(Pins.AIRDROP_IDLE_MS, r.scan != null && vmRef != null ? Pins.AIRDROP_SCAN_MS : Long.MAX_VALUE);   // batas tidur terpanjang; tidur panjang bisa molor bila HP sempat sleep
         for (Entry e : entries.values()) {
             if (e.done) continue;
             e.prevTick = e.lastTick; e.lastTick = t;

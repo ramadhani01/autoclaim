@@ -14,18 +14,35 @@ final class AirdropResolved {
     final Method dialogBus;
     final Class<?> dialogCls;
     final String guardError;
+    /** Pemindai daftar pesan (opsional): null bila pin tidak cocok; airdrop tetap jalan lewat kartu yang dirender. */
+    final Scan scan;
+    final String scanError;
+
+    /** Semua yang dibutuhkan untuk membaca daftar pesan chat global dan membuat callback klik sendiri. */
+    static final class Scan {
+        final Class<?> vmCls, stateCls;
+        final Field vmState, messages, states, results, notes, claiming;
+        final Method flowGetValue, extract;
+        final java.lang.reflect.Constructor<?> click;
+        Scan(Class<?> vmCls, Class<?> stateCls, Field vmState, Field messages, Field states, Field results, Field notes, Field claiming,
+             Method flowGetValue, Method extract, java.lang.reflect.Constructor<?> click) {
+            this.vmCls = vmCls; this.stateCls = stateCls; this.vmState = vmState; this.messages = messages; this.states = states;
+            this.results = results; this.notes = notes; this.claiming = claiming; this.flowGetValue = flowGetValue; this.extract = extract; this.click = click;
+        }
+    }
 
     private AirdropResolved(Class<?> embedCls, Class<?> stateCls, Class<?> resultCls, Class<?> clickCls, Class<?> errorCls,
                             Method composable, Method click, Method clock,
                             Field embedId, Field embedOpensAt, Field embedClosesAt,
                             Field stateStatus, Field stateEligible, Field stateClaimedByMe, Field stateMyExp,
-                            Method dialogBus, Class<?> dialogCls, String guardError) {
+                            Method dialogBus, Class<?> dialogCls, String guardError, Scan scan, String scanError) {
         this.embedCls = embedCls; this.stateCls = stateCls; this.resultCls = resultCls; this.clickCls = clickCls; this.errorCls = errorCls;
         this.composable = composable; this.click = click; this.clock = clock;
         this.embedId = embedId; this.embedOpensAt = embedOpensAt; this.embedClosesAt = embedClosesAt;
         this.stateStatus = stateStatus; this.stateEligible = stateEligible;
         this.stateClaimedByMe = stateClaimedByMe; this.stateMyExp = stateMyExp;
         this.dialogBus = dialogBus; this.dialogCls = dialogCls; this.guardError = guardError;
+        this.scan = scan; this.scanError = scanError;
     }
 
     private static Field typed(Class<?> c, String name, Class<?> type) throws Exception {
@@ -35,6 +52,41 @@ final class AirdropResolved {
         }
         f.setAccessible(true);
         return f;
+    }
+
+    private static Field typedAssignable(Class<?> c, String name, Class<?> type) throws Exception {
+        Field f = c.getDeclaredField(name);
+        if (!type.isAssignableFrom(f.getType())) {
+            throw new IllegalStateException(c.getName() + "." + name + " bertipe " + f.getType().getName() + ", diharapkan turunan " + type.getName());
+        }
+        f.setAccessible(true);
+        return f;
+    }
+
+    private static Scan resolveScan(ClassLoader cl, Class<?> embed, Class<?> clickCls) throws Exception {
+        Class<?> vm = cl.loadClass(Pins.CHAT_VM);
+        Class<?> state = cl.loadClass(Pins.CHAT_STATE);
+        Class<?> flow = cl.loadClass(Pins.CHAT_STATE_FLOW);
+        Class<?> message = cl.loadClass(Pins.MESSAGE);
+        Field vmState = typedAssignable(vm, Pins.CHAT_VM_STATE, flow);
+        Method getValue = flow.getMethod("getValue");
+        Method extract = cl.loadClass(Pins.AIRDROP_EXTRACTOR).getDeclaredMethod(Pins.AIRDROP_EXTRACTOR_METHOD, message);
+        if (!Modifier.isStatic(extract.getModifiers()) || extract.getReturnType() != embed) {
+            throw new IllegalStateException(Pins.AIRDROP_EXTRACTOR + "." + Pins.AIRDROP_EXTRACTOR_METHOD + " bukan static " + Pins.AIRDROP_EMBED);
+        }
+        extract.setAccessible(true);
+        java.lang.reflect.Constructor<?> click = cl.loadClass(Pins.AIRDROP_CLICK_IMPL).getDeclaredConstructor(int.class, Object.class, Object.class);
+        if (!clickCls.isAssignableFrom(click.getDeclaringClass())) {
+            throw new IllegalStateException(Pins.AIRDROP_CLICK_IMPL + " bukan " + Pins.AIRDROP_CLICK);
+        }
+        click.setAccessible(true);
+        return new Scan(vm, state, vmState,
+                typedAssignable(state, Pins.CS_MESSAGES, java.util.List.class),
+                typedAssignable(state, Pins.CS_AIRDROP_STATES, java.util.Map.class),
+                typedAssignable(state, Pins.CS_AIRDROP_RESULTS, java.util.Map.class),
+                typedAssignable(state, Pins.CS_AIRDROP_NOTES, java.util.Map.class),
+                typedAssignable(state, Pins.CS_CLAIMING, java.util.Set.class),
+                getValue, extract, click);
     }
 
     static AirdropResolved resolve(ClassLoader cl) throws Exception {
@@ -92,6 +144,14 @@ final class AirdropResolved {
             guardError = String.valueOf(t);
         }
 
+        Scan scan = null;
+        String scanError = null;
+        try {
+            scan = resolveScan(cl, embed, clickCls);
+        } catch (Throwable t) {
+            scanError = String.valueOf(t);
+        }
+
         return new AirdropResolved(embed, state, result, clickCls, err, composable, click, clock,
                 typed(embed, Pins.AIRDROP_EMBED_ID, String.class),
                 typed(embed, Pins.AIRDROP_EMBED_OPENS_AT, String.class),
@@ -100,6 +160,6 @@ final class AirdropResolved {
                 typed(state, Pins.AIRDROP_STATE_ELIGIBLE, boolean.class),
                 typed(state, Pins.AIRDROP_STATE_CLAIMED_BY_ME, boolean.class),
                 typed(state, Pins.AIRDROP_STATE_MY_EXP, int.class),
-                dialogBus, dialogCls, guardError);
+                dialogBus, dialogCls, guardError, scan, scanError);
     }
 }

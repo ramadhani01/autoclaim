@@ -100,6 +100,38 @@ final class Pins {
     static final int AIRDROP_RATE_HITS_MAX = 3;         // sesudah sekian penolakan laju, airdrop itu ditinggalkan
     static final long AIRDROP_RATE_DEDUP_MS = 1500;     // dua sinyal 429 (layar + galat) dalam jarak ini dihitung satu penolakan
 
+    // ---------- Pemindai daftar pesan (airdrop terdeteksi tanpa kartu harus tampil di layar) ----------
+    // Dibongkar dari base.apk 6.0 (sha256 114992cd...), dicek tools/verify_scan_pins.py:
+    //  - sv4 = view model chat global; sv4.p (pqa) = StateFlow<ev4>; pqa.getValue() = state saat ini.
+    //  - ev4.a = daftar pesan (List<i81>); ev4.S = airdropStates, T = airdropResults, U = airdropNotes (Map kunci id String), V = claimingAirdropIds (Set).
+    //  - uv4.a(i81) static -> h51 (embed airdrop) atau null: membaca lampiran "chat_airdrop" di i81.k.
+    //  - aplikasi sendiri memuat status SETIAP id airdrop di daftar pesan (kv4.g: id dikurangi kunci ev4.S -> gv4 mode 4), tanpa menunggu kartu dirender.
+    //  - ci(14, sv4, h51) = ai4 yang sama dengan klik tombol kartu: membaca h51.a, kembali bila id ada di ev4.V, selain itu meluncurkan klaim (gv4 kasus 0).
+    static final String CHAT_VM = "sv4";
+    static final String CHAT_VM_STATE = "p";             // field StateFlow di sv4
+    static final String CHAT_STATE_FLOW = "pqa";         // getValue()
+    static final String CHAT_STATE = "ev4";
+    static final String CS_MESSAGES = "a";               // List<i81>
+    static final String CS_AIRDROP_STATES = "S";         // Map<String, n51>
+    static final String CS_AIRDROP_RESULTS = "T";        // Map<String, k51>
+    static final String CS_AIRDROP_NOTES = "U";          // Map<String, String>
+    static final String CS_CLAIMING = "V";               // Set<String>
+    static final String MESSAGE = "i81";
+    static final String AIRDROP_EXTRACTOR = "uv4";       // static h51 a(i81)
+    static final String AIRDROP_EXTRACTOR_METHOD = "a";
+    static final String AIRDROP_CLICK_IMPL = "ci";       // ci(int, Object, Object) implements ai4
+    static final int AIRDROP_CLICK_CASE = 14;            // kasus klaim airdrop di ci.a()
+    static final long AIRDROP_SCAN_MS = 500;             // jeda antar pemindaian daftar pesan. BELUM DIKALIBRASI
+    static final int AIRDROP_SCAN_MAX = 1000;            // batas pesan yang dipindai per putaran (setengah dari tiap ujung bila daftar lebih panjang)
+
+    // Pemindai giveaway di chat global (layar "episode" = view model sv4): uv4.d(i81) static -> uo4 (lampiran "giveaway", id > 0) atau null.
+    // Status giveaway (ev4.I, Map<Long, gr4>) dimuat aplikasi sendiri untuk setiap id di daftar pesan (g11.g -> kv4.g), seperti airdrop. Dicek verify_scan_pins.py.
+    static final String GIVEAWAY_EXTRACTOR = "uv4";
+    static final String GIVEAWAY_EXTRACTOR_METHOD = "d";
+    static final String GIVEAWAY_SCAN_SCREEN = "episode";
+    static final String GS_MESSAGES = "a";               // ev4.a = List<i81>, sama dengan CS_MESSAGES
+    static final long GIVEAWAY_SCAN_MS = 500;            // BELUM DIKALIBRASI
+
     // Layar penolakan laju: Lmx (turunan Ltx) dikirim lewat Lvv4.b(Ltx) lalu dirender aplikasi. Dicek verify_ratelimit_pins.py terhadap base.apk.
     static final String DIALOG_BUS = "vv4";
     static final String DIALOG_BUS_METHOD = "b";

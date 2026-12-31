@@ -49,6 +49,10 @@ final class Claimer {
     private int seenRejectSeq;
     private volatile boolean disabled;
     private final Set<String> logged = ConcurrentHashMap.newKeySet();
+    private static final Object NO_ITEM = new Object();
+    private long lastScan;
+    private boolean scanReported;
+    private java.util.IdentityHashMap<Object, Object> scanCache = new java.util.IdentityHashMap<Object, Object>();   // pesan -> uo4/NO_ITEM; hanya dipakai worker
 
     Claimer(Resolved r) { this.r = r; }
 
@@ -123,7 +127,61 @@ final class Claimer {
                 }
             }
         });
+        if (r.scan != null) log("pemindai daftar pesan giveaway terpasang (layar " + r.scan.screen.label + "), jeda " + Pins.GIVEAWAY_SCAN_MS + " ms");
+        else log("pemindai daftar pesan giveaway TIDAK terpasang (" + r.scanError + "); giveaway hanya terdeteksi dari kartu yang tampil");
         log("terpasang untuk " + Pins.PACKAGE + " " + Pins.VERSION_NAME);
+    }
+
+    /**
+     * Satu pemindaian daftar pesan chat global untuk giveaway. Hanya giveaway yang statusnya SUDAH dimuat aplikasi dan masih bisa diklaim
+     * (terbuka, slot > 0, bukan punya sendiri, belum kamu klaim) yang didaftarkan, supaya riwayat lama tidak memicu klaim buta dan log banjir.
+     * Entri yang sudah ada selalu diperbarui statusnya. Dipanggil dari worker.
+     */
+    void scanOnce() {
+        Resolved.Scan sc = r.scan;
+        if (sc == null) return;
+        try {
+            Object vm = sc.screen.vm;
+            if (vm == null) return;
+            Object flow = sc.screen.stateFlowField.get(vm);
+            Object state = flow == null ? null : r.flowGetValue.invoke(flow);
+            if (state == null) return;
+            java.util.List<?> msgs = (java.util.List<?>) sc.messages.get(state);
+            Map<?, ?> states = (Map<?, ?>) sc.screen.statesField.get(state);
+            if (msgs == null || states == null) return;
+            int n = msgs.size();
+            if (!scanReported) {
+                scanReported = true;
+                log("pemindai daftar pesan giveaway aktif: " + n + " pesan di daftar");
+            }
+            java.util.IdentityHashMap<Object, Object> cache = new java.util.IdentityHashMap<Object, Object>();
+            int half = Pins.AIRDROP_SCAN_MAX / 2, idx = 0;
+            for (Object m : msgs) {
+                int i = idx++;
+                if (n > Pins.AIRDROP_SCAN_MAX && i >= half && i < n - half) continue;   // daftar panjang: hanya kedua ujungnya
+                if (m == null) continue;
+                Object item = scanCache.get(m);
+                if (item == null) {
+                    Object x = null;
+                    try { x = sc.extract.invoke(null, m); } catch (Throwable t) { logOnce("gextract:" + t, "uv4.d galat pada satu pesan, dilewati: " + t); }
+                    item = x == null ? NO_ITEM : x;
+                }
+                cache.put(m, item);
+                if (item == NO_ITEM) continue;
+                long id = r.itemId.getLong(item);
+                Object g = states.get(Long.valueOf(id));
+                Object gs = g != null && r.giveawayState.isInstance(g) ? g : null;
+                if (!entries.containsKey(id)) {
+                    if (gs == null) continue;   // status belum dimuat aplikasi: tunggu, jangan klaim buta dari riwayat
+                    if (!isClaimable(r.gsOpen.getBoolean(gs), r.gsSlots.getInt(gs), r.gsClaimedByMe.getBoolean(gs), r.gsIsMine.getBoolean(gs))) continue;
+                    logOnce("gscan:" + id, "giveawayId=" + id + " terdeteksi dari daftar pesan (kartu tidak perlu tampil)");
+                }
+                onCard(item, gs);
+            }
+            scanCache = cache;
+        } catch (Throwable t) {
+            logOnce("gscan:" + t, "pemindaian giveaway galat: " + t);
+        }
     }
 
     /** Server menolak karena cooldown: beri semua giveaway yang masih menunggu jendela baru, supaya tidak habis sebelum cooldown selesai. */
@@ -207,6 +265,10 @@ final class Claimer {
         if (disabled) return;
         long t = now();
         long el = SystemClock.elapsedRealtime();
+        if (r.scan != null && el - lastScan >= Pins.GIVEAWAY_SCAN_MS) {
+            lastScan = el;
+            scanOnce();
+        }
         Settings.refresh(el);
         long cooldownMs = Settings.cooldownMs();
         boolean moduleCooling = ClaimBus.giveawayCooling(el, cooldownMs);
